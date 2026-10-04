@@ -1,0 +1,56 @@
+# --- Internal planning docs (never pushed — strategy/business logic) ---
+ProjectPlan.md
+docs/internal/
+
+# --- macOS ---
+.DS_Store
+
+# --- Env / secrets ---
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+secrets/
+
+# --- iOS / Xcode ---
+SentioIOS/**/xcuserdata/
+SentioIOS/**/*.xcuserstate
+SentioIOS/**/DerivedData/
+SentioIOS/**/.build/
+SentioIOS/**/Pods/
+SentioIOS/**/*.xcworkspace/xcuserdata/
+
+# --- Python ---
+__pycache__/
+*.pyc
+.venv/
+venv/
+*.egg-info/
+
+# --- Node / web frontend ---
+node_modules/
+.next/
+dist/
+build/
+.turbo/
+
+# --- C++ build artifacts ---
+cmake-build-*/
+build/
+*.o
+*.obj
+CMakeCache.txt
+CMakeFiles/
+
+# --- Terraform ---
+.terraform/
+*.tfstate
+*.tfstate.backup
+*.tfvars
+!*.tfvars.example
+
+# --- Logs / misc ---
+*.log
+.vscode/
+.idea/
