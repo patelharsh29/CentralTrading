@@ -1,0 +1,48 @@
+# Single-replica workers: the rebalancer must not run twice concurrently for
+# the same strategy, so it is deliberately not horizontally scaled.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: rebalancer
+spec:
+  replicas: 1
+  strategy: {type: Recreate}
+  selector:
+    matchLabels: {app: rebalancer}
+  template:
+    metadata:
+      labels: {app: rebalancer}
+    spec:
+      securityContext: {runAsNonRoot: true, runAsUser: 10001}
+      containers:
+        - name: rebalancer
+          image: central-trading-api
+          command: ["python", "-m", "central_trading.worker"]
+          envFrom:
+            - configMapRef: {name: central-trading-config}
+            - secretRef: {name: central-trading-env}
+          resources:
+            requests: {cpu: 250m, memory: 512Mi}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: sentiment
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app: sentiment}
+  template:
+    metadata:
+      labels: {app: sentiment}
+    spec:
+      securityContext: {runAsNonRoot: true, runAsUser: 10001}
+      containers:
+        - name: sentiment
+          image: central-trading-api
+          command: ["python", "-m", "central_trading.sentiment", "worker"]
+          envFrom:
+            - configMapRef: {name: central-trading-config}
+            - secretRef: {name: central-trading-env}
+          resources:
+            requests: {cpu: 100m, memory: 256Mi}

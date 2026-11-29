@@ -1,0 +1,13 @@
+# Non-secret configuration. Credentials live in the central-trading-env Secret.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: central-trading-config
+data:
+  ENVIRONMENT: production
+  EVENT_BUS: redis
+  PUBLIC_API_URL: https://api.example.com
+  WEB_BASE_URL: https://app.example.com
+  CORS_ORIGINS: https://app.example.com
+  FLAG_PERFORMANCE_FEE: "false"
+  FLAG_LIVE_TRADING: "false"
