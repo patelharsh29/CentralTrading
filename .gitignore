@@ -54,3 +54,6 @@ CMakeFiles/
 *.log
 .vscode/
 .idea/
+
+# --- Local data / models (dev SQLite DB, generated secrets, trained models) ---
+.data/

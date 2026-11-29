@@ -1,0 +1,212 @@
+// Engine tests. A tiny self-contained harness keeps the engine dependency-free.
+#include <cmath>
+#include <cstdio>
+#include <sstream>
+#include <string>
+#include <vector>
+
+#include "ct/backtester.hpp"
+#include "ct/indicators.hpp"
+#include "ct/io.hpp"
+#include "ct/metrics.hpp"
+#include "ct/rules.hpp"
+
+static int g_failures = 0;
+#define CHECK(cond)                                                                \
+    do {                                                                           \
+        if (!(cond)) {                                                             \
+            std::fprintf(stderr, "%s:%d: CHECK failed: %s\n", __FILE__, __LINE__, #cond); \
+            ++g_failures;                                                          \
+        }                                                                          \
+    } while (0)
+#define CHECK_NEAR(a, b, tol) CHECK(std::fabs((a) - (b)) <= (tol))
+
+namespace {
+
+constexpr std::int64_t kDay = 86400;
+
+// Deterministic pseudo-random noise (LCG) so tests never flake.
+struct Lcg {
+    unsigned long long s = 42;
+    double uniform() {
+        s = s * 6364136223846793005ULL + 1442695040888963407ULL;
+        return static_cast<double>(s >> 11) / 9007199254740992.0;
+    }
+    double noise(double scale) { return (uniform() - 0.5) * 2.0 * scale; }
+};
+
+std::vector<ct::Bar> series(const std::vector<double>& drift_per_bar, double noise = 0.004) {
+    std::vector<ct::Bar> bars;
+    Lcg rng;
+    double price = 100.0;
+    for (std::size_t i = 0; i < drift_per_bar.size(); ++i) {
+        const double open = price;
+        price *= 1.0 + drift_per_bar[i] + rng.noise(noise);
+        ct::Bar b;
+        b.ts = static_cast<std::int64_t>(i) * kDay;
+        b.instrument = 0;
+        b.open = open;
+        b.close = price;
+        b.high = std::max(open, price) * 1.002;
+        b.low = std::min(open, price) * 0.998;
+        b.volume = 1e7;
+        bars.push_back(b);
+    }
+    return bars;
+}
+
+ct::Config trend_config() {
+    ct::Config c;
+    c.rules = ct::parse_rules("ewmac:16:64");
+    c.stop_atr_multiple = 0;
+    c.max_drawdown = 0;
+    return c;
+}
+
+void test_indicators() {
+    ct::Ema ema(3);  // alpha = 0.5
+    for (double x : {1.0, 2.0, 3.0}) ema.update(x);
+    CHECK_NEAR(ema.value(), 2.25, 1e-12);
+
+    ct::WilderRsi up(14), down(14);
+    for (int i = 0; i < 30; ++i) {
+        up.update(100.0 + i);
+        down.update(100.0 - i);
+    }
+    CHECK_NEAR(up.value(), 100.0, 1e-9);
+    CHECK_NEAR(down.value(), 0.0, 1e-9);
+
+    ct::WilderAtr atr(14);
+    for (int i = 0; i < 30; ++i) atr.update(102.0, 100.0, 101.0);
+    CHECK_NEAR(atr.value(), 2.0, 1e-9);
+
+    ct::RollingWindow w(3);
+    for (double x : {1.0, 2.0, 3.0, 4.0}) w.update(x);
+    CHECK_NEAR(w.mean(), 3.0, 1e-12);
+    CHECK_NEAR(w.stdev(), 1.0, 1e-12);
+    CHECK(w.min() == 2.0 && w.max() == 4.0);
+}
+
+void test_metrics() {
+    CHECK_NEAR(ct::max_drawdown({100, 110, 99, 120}), 0.1, 1e-12);
+    const auto m = ct::compute_metrics({100, 110, 99, 120}, 252, 0);
+    CHECK_NEAR(m.total_return, 0.2, 1e-12);
+    // More observations of the same Sharpe -> more confidence it's real.
+    CHECK(ct::probabilistic_sharpe(0.1, 0, 1000, 0, 3) > ct::probabilistic_sharpe(0.1, 0, 50, 0, 3));
+    // Negative skew lowers confidence.
+    CHECK(ct::probabilistic_sharpe(0.1, 0, 250, -1, 3) < ct::probabilistic_sharpe(0.1, 0, 250, 0, 3));
+}
+
+void test_parse_rules() {
+    const auto rules = ct::parse_rules("ewmac:8:32@0.5,sentiment");
+    CHECK(rules.size() == 2);
+    CHECK(rules[0].name == "ewmac" && rules[0].params.size() == 2 && rules[0].params[1] == 32);
+    CHECK_NEAR(rules[0].weight, 0.5, 1e-12);
+    bool threw = false;
+    try {
+        ct::Config c;
+        ct::make_rule({"nonsense", {}, 1.0}, c);
+    } catch (const std::invalid_argument&) {
+        threw = true;
+    }
+    CHECK(threw);
+}
+
+void test_trend_profits_in_uptrend_and_beats_nothing() {
+    const auto bars = series(std::vector<double>(600, 0.0015));
+    const auto r = ct::run_backtest(bars, {"UP"}, trend_config());
+    CHECK(r.metrics.total_return > 0.0);
+    CHECK(r.fills > 0);
+    CHECK(!r.curve.empty() && r.curve.front().ts > 0);  // warm-up period excluded from stats
+    CHECK(r.targets.size() == 1 && r.targets[0].units > 0);
+}
+
+void test_signal_is_traded_next_open_not_same_bar() {
+    // External signal switches on at bar 40; the fill must happen at bar 41.
+    auto bars = series(std::vector<double>(80, 0.0));
+    for (std::size_t i = 40; i < bars.size(); ++i) bars[i].signal = 1.0;
+    ct::Config c;
+    c.rules = ct::parse_rules("external");
+    c.stop_atr_multiple = 0;
+    c.max_drawdown = 0;
+    const auto r = ct::run_backtest(bars, {"SIG"}, c);
+    CHECK(!r.trades.empty());
+    if (!r.trades.empty()) CHECK(r.trades.front().entry_ts == 41 * kDay);
+}
+
+void test_kill_switch_flattens_and_halts() {
+    std::vector<double> drift(300, 0.002);
+    drift.insert(drift.end(), 60, -0.02);  // crash
+    drift.insert(drift.end(), 60, 0.01);   // recovery the halted book must not chase
+    ct::Config c = trend_config();
+    c.rules = ct::parse_rules("ewmac:8:32");
+    c.max_position_weight = 1.0;  // fully invested, so the crash hits the book
+    c.max_drawdown = 0.05;
+    const auto r = ct::run_backtest(series(drift), {"CRASH"}, c);
+    CHECK(r.halted);
+    bool saw = false;
+    for (const auto& e : r.events) saw = saw || e.type == "kill_switch";
+    CHECK(saw);
+    CHECK(r.targets[0].units == 0.0);
+}
+
+void test_costs_reduce_returns() {
+    const auto bars = series(std::vector<double>(500, 0.001), 0.01);
+    ct::Config cheap = trend_config(), dear = trend_config();
+    cheap.slippage_bps = 0;
+    dear.slippage_bps = 50;
+    const auto a = ct::run_backtest(bars, {"X"}, cheap);
+    const auto b = ct::run_backtest(bars, {"X"}, dear);
+    CHECK(b.metrics.total_return < a.metrics.total_return);
+    CHECK(b.total_costs > a.total_costs);
+}
+
+void test_long_only_never_shorts() {
+    const auto bars = series(std::vector<double>(400, -0.0015));
+    ct::Config long_only = trend_config(), both = trend_config();
+    both.long_only = false;
+    const auto a = ct::run_backtest(bars, {"DOWN"}, long_only);
+    const auto b = ct::run_backtest(bars, {"DOWN"}, both);
+    CHECK(a.targets[0].units >= 0.0);
+    CHECK(b.targets[0].units < 0.0);
+    CHECK(b.metrics.total_return > a.metrics.total_return);  // shorting a downtrend pays
+}
+
+void test_csv_round_trip() {
+    std::istringstream csv(
+        "ts,symbol,open,high,low,close,volume,sentiment\n"
+        "86400,AAA,10,11,9,10.5,1000,0.2\n"
+        "0,BBB,20,21,19,20.5,1000,\n"
+        "0,AAA,10,11,9,10,1000,0.1\n");
+    const auto set = ct::read_bars_csv(csv);
+    CHECK(set.bars.size() == 3 && set.symbols.size() == 2);
+    CHECK(set.bars.front().ts == 0);  // sorted by time
+    bool threw = false;
+    try {
+        ct::Config c;
+        ct::apply_setting(c, "max_drawdwn", "0.2");  // typo must not pass silently
+    } catch (const std::invalid_argument&) {
+        threw = true;
+    }
+    CHECK(threw);
+}
+
+}  // namespace
+
+int main() {
+    test_indicators();
+    test_metrics();
+    test_parse_rules();
+    test_trend_profits_in_uptrend_and_beats_nothing();
+    test_signal_is_traded_next_open_not_same_bar();
+    test_kill_switch_flattens_and_halts();
+    test_costs_reduce_returns();
+    test_long_only_never_shorts();
+    test_csv_round_trip();
+    if (g_failures) {
+        std::fprintf(stderr, "%d check(s) failed\n", g_failures);
+        return 1;
+    }
+    std::puts("all engine tests passed");
+    return 0;
+}
