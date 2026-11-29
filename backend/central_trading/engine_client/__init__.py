@@ -74,6 +74,15 @@ def _column(df: pd.DataFrame, *names: str, missing: float = 0.0):
     return missing
 
 
+def _sentiment(df: pd.DataFrame):
+    if "sent_score" in df:
+        score = df["sent_score"]
+        if "sent_attention" in df:
+            score = score.where(df["sent_attention"] > 1e-6)
+        return score.to_numpy()
+    return _column(df, "sentiment", missing=float("nan"))
+
+
 class EngineClient:
     def __init__(self, binary: str | None = None, timeout: float = 120.0) -> None:
         self.binary = binary or get_settings().engine_binary
@@ -97,8 +106,9 @@ class EngineClient:
                 "open": df["open"].to_numpy(), "high": df["high"].to_numpy(),
                 "low": df["low"].to_numpy(), "close": df["close"].to_numpy(),
                 "volume": df["volume"].to_numpy(),
-                # The sentiment pipeline's decayed score; "sentiment" accepted for hand-built frames.
-                "sentiment": _column(df, "sent_score", "sentiment"),
+                # Decayed news sentiment; empty (NaN) when there was no recent news,
+                # so quiet periods don't dilute the other rules with a zero vote.
+                "sentiment": _sentiment(df),
                 # NaN (written as an empty field) = no trusted prediction: the
                 # engine leaves the external rule out of the blend for that bar.
                 "signal": _column(df, "signal", missing=float("nan")),

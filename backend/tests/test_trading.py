@@ -108,3 +108,33 @@ def test_predictions_are_gated_by_plan(client):
     body = client.get("/api/trading/predictions?symbols=PREDA,PREDB", headers=h).json()
     assert [p["symbol"] for p in body["predictions"]] == ["PREDA", "PREDB"]
     assert "accuracy" in body["overall"] and body["predictions"][0]["drivers"]
+
+
+def test_prediction_first_defaults():
+    spec = parse_with_rules("trade big tech for me")
+    assert spec.style == "prediction" and spec.use_ml and spec.long_bias and spec.stop_loss_atr == 0
+    cfg = engine_config(spec)
+    assert cfg.rules[0] == "external@3" and "hold@1" in cfg.rules
+    assert cfg.stop_atr_multiple == 0 and cfg.halt_bars == 21 and cfg.max_drawdown == 0.20
+    live = engine_config(spec, live=True)
+    assert live.max_drawdown == 0 and live.halt_bars == 0  # live kill switch is account-based
+    dips = parse_with_rules("buy the dip in consumer stocks")
+    assert dips.style == "mean_reversion" and dips.stop_loss_atr == 3.0 and "hold@1" not in engine_config(dips).rules
+    crypto = parse_with_rules("bitcoin and ethereum predictions")
+    assert "hold@1" not in engine_config(crypto).rules  # no long bias for crypto-only
+
+
+@engine_built
+def test_live_kill_switch_pauses_strategy_on_account_drawdown(client):
+    from central_trading.db import session_scope
+    from central_trading.trading.models import EquitySnapshot
+
+    h = {"Authorization": f"Bearer {_token(client, 'drawdown@example.com')}"}
+    me = client.get("/api/auth/me", headers=h).json()
+    s = client.post("/api/trading/strategies", json={"prompt": "trend following on SPY"}, headers=h).json()
+    with session_scope() as db:  # the account was once worth 200k; paper equity is now 100k: -50%
+        db.add(EquitySnapshot(user_id=me["id"], equity=200_000, net_deposits=0))
+    out = client.post(f"/api/trading/strategies/{s['id']}/rebalance", headers=h).json()
+    assert out["halted"] and out["kill_switch"]["tripped"]
+    assert all(o["side"] == "sell" for o in out["orders"])  # only risk-reducing orders
+    assert client.get(f"/api/trading/strategies/{s['id']}", headers=h).json()["status"] == "paused"

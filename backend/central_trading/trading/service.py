@@ -44,6 +44,7 @@ class TradingService:
         self.db, self.settings, self.user = db, settings, user
         self.signals = signals or SignalService(settings)
         self.engine = engine or EngineClient()
+        self.prediction_gate: dict | None = None  # status of the ML skill gate from the last data load
 
     # -- strategies ------------------------------------------------------------
     def get(self, strategy_id: str) -> Strategy:
@@ -75,8 +76,8 @@ class TradingService:
     def _check_entitlements(self, spec: StrategySpec) -> None:
         if spec.use_ml and not get_tier(self.user.tier).ml_signals and not self.user.is_master:
             spec.use_ml = False  # downgrade gracefully instead of refusing the whole strategy
-            if spec.style == "ml":
-                spec.style = "balanced"
+            if spec.style in ("ml", "prediction"):
+                spec.style = "trend"
         if AssetClass.CRYPTO in spec.asset_classes and not self.settings.flag_crypto_trading:
             raise AccountError("Crypto trading is coming soon", 403)
 
@@ -85,7 +86,7 @@ class TradingService:
         frames = self.signals.frames(spec.symbols, start, end, with_sentiment=spec.use_sentiment)
         if not frames:
             raise AccountError("No market data for these symbols", 422)
-        self.prediction_gate: dict | None = None
+        self.prediction_gate = None
         if spec.use_ml:
             signals, self.prediction_gate = self.signals.walk_forward(frames)
             for symbol, series in signals.items():
@@ -108,6 +109,7 @@ class TradingService:
             "trades": [{**t, "entry_date": _iso(t["entry_ts"]), "exit_date": _iso(t["exit_ts"])} for t in result["trades"][-200:]],
             "events": [{**e, "date": _iso(e["ts"])} for e in result["events"]],
             "deflated_sharpe": round(deflated_sharpe(returns, max(1, strategy.backtest_count)), 4),
+            "prediction_gate": self.prediction_gate,
             "trials": strategy.backtest_count,
             "rules": cfg.rules,
             "spec": spec.model_dump(),
@@ -143,21 +145,40 @@ class TradingService:
             Transfer.user_id == self.user.id, Transfer.direction == "withdraw", Transfer.status == "completed")) or 0.0
         self.db.add(EquitySnapshot(user_id=self.user.id, equity=equity, net_deposits=net - out))
 
+    def account_drawdown(self, equity: float) -> float:
+        """Real-account drawdown from its peak, net of deposits and withdrawals."""
+        snaps = list(self.db.scalars(select(EquitySnapshot).where(EquitySnapshot.user_id == self.user.id)))
+        if not snaps:
+            return 0.0
+        latest_net = max(snaps, key=lambda s: s.created_at).net_deposits
+        peak = max(s.equity - s.net_deposits for s in snaps)
+        current = equity - latest_net
+        return max(0.0, 1.0 - current / peak) if peak > 0 else 0.0
+
     def rebalance(self, strategy: Strategy) -> dict:
         spec = StrategySpec(**strategy.spec)
         broker = self.broker()
         account, positions = broker.get_account(), broker.get_positions()
-        cfg = engine_config(spec, max(account.equity, 1.0))
+        cfg = engine_config(spec, max(account.equity, 1.0), live=True)
         end = datetime.now(timezone.utc)
         result = self.engine.backtest(self._frames(spec, end - WARMUP - timedelta(days=120), end), cfg)
         targets = {t["symbol"]: t for t in result["targets"]}
         held = {p.symbol: p.qty for p in positions}
         prices = {s: t["price"] for s, t in targets.items()}
 
+        # Live kill switch: based on the *real* account, and it doesn't resume
+        # on its own. Flatten this strategy's holdings and pause it until the
+        # user reviews and re-activates it.
+        drawdown = self.account_drawdown(account.equity)
+        kill = drawdown >= spec.max_drawdown_pct / 100.0
+        if kill:
+            strategy.status = "paused"
+            result["halted"] = True
+
         orders: list[OrderRequest] = []
         for symbol, target in targets.items():
             if result.get("halted"):
-                target = {**target, "weight": 0.0}  # engine kill switch: flatten
+                target = {**target, "weight": 0.0}  # kill switch: flatten
             price = prices[symbol]
             want = target["weight"] * account.equity / price if price > 0 else 0.0
             diff = want - held.get(symbol, 0.0)
@@ -193,4 +214,7 @@ class TradingService:
         strategy.last_rebalanced_at = end
         self.db.flush()
         self.record_equity(broker.get_account().equity)
-        return {"orders": records, "targets": result["targets"], "halted": result.get("halted", False)}
+        return {"orders": records, "targets": result["targets"], "halted": result.get("halted", False),
+                "kill_switch": {"tripped": kill, "account_drawdown": round(drawdown, 4),
+                                "limit": spec.max_drawdown_pct / 100.0},
+                "prediction_gate": self.prediction_gate}
