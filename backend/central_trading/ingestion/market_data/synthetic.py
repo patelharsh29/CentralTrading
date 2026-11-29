@@ -67,7 +67,8 @@ class SyntheticMarketData(MarketDataProvider):
         self._cache[symbol] = bars
         return bars
 
-    def get_bars(self, symbol: str, start: datetime, end: datetime, timeframe: str = "1Day") -> list[Bar]:
+    def get_bars(self, symbol: str, start: datetime, end: datetime, timeframe: str = "1Day",
+                 adjustment: str = "all") -> list[Bar]:
         return [b for b in self._series(symbol) if start <= b.ts <= end]
 
     def get_latest_price(self, symbol: str) -> float:

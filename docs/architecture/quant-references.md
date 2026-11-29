@@ -31,6 +31,21 @@ published book or paper. This is the map from source to code.
 | Almgren, Thum, Hauptmann & Li (2005), "Direct Estimation of Equity Market Impact" | Impact grows with the square root of participation | `engine/src/backtester.cpp` |
 | Thorp (2006), "The Kelly Criterion in Blackjack, Sports Betting and the Stock Market" | Full Kelly is too aggressive under estimation error; cap risk at or below half-Kelly | volatility targets in `trading/strategy.py` |
 
+## Options (see 10-options.md)
+
+| Source | What we took | Where |
+|---|---|---|
+| Hull, *Options, Futures, and Other Derivatives*; Natenberg, *Option Volatility and Pricing* | Black-Scholes-Merton pricing, greeks, implied volatility | `options/pricing.py` |
+| Sinclair, *Volatility Trading* (2013) and *Positional Option Trading* (2020); Bennett, *Trading Volatility* (2014) | Trade the volatility forecast against implied vol; trade management | `options/strategy.py` |
+| Taleb, *Dynamic Hedging* (1997) | Short-vol tail risk, hence defined-risk structures only | `options/strategy.py` |
+| Gatheral, *The Volatility Surface* (2006) | Skew model, fitted to real SPY option prices | `options/surface.py`, `options/calibrate.py` |
+| Corsi (2009); Busch, Christensen & Nielsen (2011) | HAR-RV with implied volatility | `options/volatility.py` |
+| Garman & Klass (1980); Yang & Zhang (2000); Patton (2011) | Range-based realized vol; QLIKE forecast scoring | `options/volatility.py` |
+| Carr & Wu (2009); Bakshi & Kapadia (2003); Bollerslev, Tauchen & Zhou (2009); Goyal & Saretto (2009) | Variance risk premium; IV-minus-forecast entry rule | `options/strategy.py` |
+| Simon & Campasano (2014) | Stand aside when VIX > VIX3M | `options/strategy.py` |
+| Coval & Shumway (2001); Israelov & Nielsen (2015); Bryzgalova, Pavlova & Sikorskaya (2023) | Option buyers lose on average; put-write returns are mostly equity exposure; retail option losses | `docs/architecture/10-options.md` |
+| CBOE PUT index methodology | Simulator validation against a real index | `options/strategy.py` (`PUT_INDEX_RULES`) |
+
 ## Suggested reading order
 
 1. Carver, *Systematic Trading*: how to think about forecasts, sizing, and costs.

@@ -31,6 +31,7 @@ Built back to front. Each layer only depends on the layers beneath it:
 | 7 | Web | [07-web.md](07-web.md) |
 | 8 | iOS | [08-ios.md](08-ios.md) |
 | + | Prediction-first strategies and their out-of-sample test | [09-predictions-and-validation.md](09-predictions-and-validation.md) |
+| + | Options research: volatility model, pricing, backtests | [10-options.md](10-options.md) |
 
 Sources for every quantitative technique: [quant-references.md](quant-references.md).
 

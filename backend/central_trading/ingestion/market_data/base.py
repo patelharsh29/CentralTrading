@@ -25,8 +25,10 @@ class MarketDataProvider(ABC):
     name: str = "base"
 
     @abstractmethod
-    def get_bars(self, symbol: str, start: datetime, end: datetime, timeframe: str = "1Day") -> list[Bar]:
-        ...
+    def get_bars(self, symbol: str, start: datetime, end: datetime, timeframe: str = "1Day",
+                 adjustment: str = "all") -> list[Bar]:
+        """``adjustment="raw"`` returns actual traded prices (needed to price options,
+        whose strikes refer to real prices); the default adjusts for splits/dividends."""
 
     @abstractmethod
     def get_latest_price(self, symbol: str) -> float:

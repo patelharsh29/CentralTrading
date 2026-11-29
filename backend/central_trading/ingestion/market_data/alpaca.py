@@ -44,21 +44,22 @@ class AlpacaMarketData(MarketDataProvider):
         })
 
     # -- bars -------------------------------------------------------------
-    def get_bars(self, symbol: str, start: datetime, end: datetime, timeframe: str = "1Day") -> list[Bar]:
+    def get_bars(self, symbol: str, start: datetime, end: datetime, timeframe: str = "1Day",
+                 adjustment: str = "all") -> list[Bar]:
         if timeframe not in _TIMEFRAMES:
             raise MarketDataError(f"Unsupported timeframe {timeframe}")
         # SIP data must be >15 min old on the free plan.
         end = min(end, datetime.now(timezone.utc) - timedelta(minutes=16))
         if asset_class_for(symbol) is AssetClass.CRYPTO:
             return self._crypto_bars(symbol, start, end, timeframe)
-        return self._stock_bars(symbol, start, end, timeframe)
+        return self._stock_bars(symbol, start, end, timeframe, adjustment)
 
-    def _stock_bars(self, symbol: str, start: datetime, end: datetime, timeframe: str) -> list[Bar]:
+    def _stock_bars(self, symbol: str, start: datetime, end: datetime, timeframe: str, adjustment: str = "all") -> list[Bar]:
         params = {
             "timeframe": timeframe,
             "start": _iso(start),
             "end": _iso(end),
-            "adjustment": "all",
+            "adjustment": adjustment,
             "limit": 10000,
             "feed": self._feed,
         }
