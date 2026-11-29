@@ -66,6 +66,13 @@ class EngineConfig:
         return args
 
 
+def _column(df: pd.DataFrame, *names: str):
+    for name in names:
+        if name in df:
+            return df[name].fillna(0.0).to_numpy()
+    return 0.0
+
+
 class EngineClient:
     def __init__(self, binary: str | None = None, timeout: float = 120.0) -> None:
         self.binary = binary or get_settings().engine_binary
@@ -83,13 +90,15 @@ class EngineClient:
             if df.empty:
                 continue
             part = pd.DataFrame({
-                "ts": (df.index.view("int64") // 1_000_000_000).astype("int64"),
+                # Epoch seconds regardless of the index's storage unit (ns/us/ms).
+                "ts": pd.DatetimeIndex(df.index).as_unit("s").asi8,
                 "symbol": symbol,
                 "open": df["open"].to_numpy(), "high": df["high"].to_numpy(),
                 "low": df["low"].to_numpy(), "close": df["close"].to_numpy(),
                 "volume": df["volume"].to_numpy(),
-                "sentiment": df["sentiment"].to_numpy() if "sentiment" in df else 0.0,
-                "signal": df["signal"].to_numpy() if "signal" in df else 0.0,
+                # The sentiment pipeline's decayed score; "sentiment" accepted for hand-built frames.
+                "sentiment": _column(df, "sent_score", "sentiment"),
+                "signal": _column(df, "signal"),
             })
             parts.append(part)
         if not parts:

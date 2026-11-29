@@ -37,3 +37,9 @@ def test_external_signal_column_is_used():
     frames["SIG"]["signal"] = 1.0  # maximal long conviction from the "model"
     result = client.backtest(frames, EngineConfig(rules=["external"], stop_atr_multiple=0, max_drawdown=0))
     assert result["targets"][0]["units"] > 0
+
+
+def test_pipeline_sentiment_column_reaches_the_engine():
+    frames = _frames("NEWS", days=10)
+    frames["NEWS"]["sent_score"] = 0.5
+    assert ",0.5," in EngineClient.to_csv(frames).splitlines()[1]
