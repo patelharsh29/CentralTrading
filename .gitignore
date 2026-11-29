@@ -57,3 +57,4 @@ CMakeFiles/
 
 # --- Local data / models (dev SQLite DB, generated secrets, trained models) ---
 .data/
+*.tsbuildinfo

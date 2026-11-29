@@ -50,6 +50,13 @@ services:
     <<: *backend
     command: ["python", "-m", "central_trading.sentiment", "worker"]
 
+  web:
+    build:
+      context: .
+      dockerfile: infra/docker/web.Dockerfile
+    ports: ["5173:80"]
+    depends_on: [api]
+
   redpanda:  # Kafka-compatible broker; set EVENT_BUS=kafka to use it
     image: redpandadata/redpanda:v24.2.7
     profiles: ["kafka"]
