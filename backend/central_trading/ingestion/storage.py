@@ -32,7 +32,7 @@ def _insert(session: Session, table):
     return (pg_insert if session.get_bind().dialect.name == "postgresql" else sqlite_insert)(table)
 
 
-def _upsert(session: Session, model, rows: list[dict], keys: Sequence[str], update: Sequence[str]) -> None:
+def upsert(session: Session, model, rows: list[dict], keys: Sequence[str], update: Sequence[str]) -> None:
     for i in range(0, len(rows), _CHUNK):
         stmt = _insert(session, model).values(rows[i : i + _CHUNK])
         if update:
@@ -63,7 +63,7 @@ class MarketDataRepository:
             for b in bars
         ]
         if rows:
-            _upsert(
+            upsert(
                 self.session, MarketBarRow, rows,
                 keys=("symbol", "timeframe", "ts"), update=("open", "high", "low", "close", "volume"),
             )
@@ -135,8 +135,8 @@ class NewsRepository:
         if rows:
             # First writer wins for the article body; a second feed carrying
             # the same URL only adds ticker links it didn't have.
-            _upsert(self.session, NewsArticleRow, rows, keys=("id",), update=())
-            _upsert(self.session, ArticleTickerRow, links, keys=("article_id", "ticker"), update=())
+            upsert(self.session, NewsArticleRow, rows, keys=("id",), update=())
+            upsert(self.session, ArticleTickerRow, links, keys=("article_id", "ticker"), update=())
         return len(rows)
 
     def load_articles(self, ticker: str, start: datetime, end: datetime) -> list[NewsArticle]:
