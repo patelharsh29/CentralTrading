@@ -83,7 +83,8 @@ def get_session() -> Iterator[Session]:
 
 # Domains that own tables. Imported for their side effect of registering
 # tables on Base.metadata; a domain that doesn't exist yet is skipped.
-_MODEL_MODULES = ("ingestion.models", "accounts.models", "billing.providers", "chat.models", "trading.models")
+_MODEL_MODULES = ("ingestion.models", "accounts.models", "billing.providers", "chat.models", "trading.models",
+                  "universe.models", "autotrader.models", "practice.models", "strategy_chat.models")
 
 
 def import_all_models() -> None:

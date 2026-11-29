@@ -132,6 +132,15 @@ class Settings(BaseSettings):
     prediction_min_auc: float = 0.52
     prediction_min_calls: int = 200
 
+    # --- Trading v2: auto-traders, market scanning, sizing ----------------------
+    # Position sizing uses a volatility *forecast*: "har" = HAR-RV model
+    # (Corsi 2009), "ewma" = RiskMetrics exponentially weighted vol.
+    vol_model: Literal["har", "ewma"] = "har"
+    stock_model_universe: int = 500  # most liquid US stocks the AI ranks and trades
+    crypto_model_universe: int = 30  # most liquid crypto pairs
+    model_history_years: int = 6
+    practice_check_minutes: int = 5  # how often active practice strategies are evaluated
+
     # --- Business rules ---------------------------------------------------------
     default_performance_fee_pct: float = Field(5.0, ge=0, le=100)
 

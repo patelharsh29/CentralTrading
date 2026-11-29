@@ -28,11 +28,15 @@ dependencies = [
     "cryptography>=43",
     "email-validator>=2.2",
     "python-multipart>=0.0.9",
+    "lightgbm>=4.3",
+    "xgboost>=2.0",
 ]
 
 [project.optional-dependencies]
 # Kafka is optional: the default event bus is in-process (dev) or Redis Streams.
 kafka = ["confluent-kafka>=2.5"]
+# PyTorch adds a neural-network member to the model ensemble (skipped if absent).
+deep = ["torch>=2.3"]
 dev = ["pytest>=8"]
 
 [tool.setuptools.packages.find]

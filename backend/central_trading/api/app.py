@@ -24,7 +24,8 @@ from ..providers import ProviderNotConfiguredError, ProviderNotFoundError
 log = logging.getLogger(__name__)
 
 # Routers in build order; ones not present on an earlier branch are skipped.
-_ROUTERS = ("config", "auth", "billing", "admin", "chat", "trading", "brokers", "banking")
+_ROUTERS = ("config", "auth", "billing", "admin", "chat", "trading", "brokers", "banking",
+            "markets", "auto", "practice", "strategy_chat", "portfolio", "options")
 
 
 @asynccontextmanager
