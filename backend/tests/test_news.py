@@ -82,3 +82,28 @@ def test_news_read_through_publishes_events():
     assert articles and all(a.tickers == ("NEWSY",) for a in articles)
     assert any(topic == "news.articles" for topic, _ in bus.history)
     assert service.get_news("NEWSY", NOW - timedelta(days=60), NOW) == articles
+
+
+class _Paged(NewsProvider):
+    """Serves one article per day, like a feed with deep history."""
+
+    def __init__(self):
+        self.windows = []
+
+    def get_news(self, symbols, start, end, limit=None):
+        self.windows.append((start, end))
+        day, out = start, []
+        while day < end:
+            out.append(NewsArticle("p", "s", f"https://deep/{symbols[0]}/{day.date()}", "t", "", day, tuple(symbols)))
+            day += timedelta(days=1)
+        return out
+
+
+def test_long_history_is_fetched_completely_in_windows():
+    provider = _Paged()
+    service = IngestionService(news=provider, bus=InMemoryBus())
+    start = NOW - timedelta(days=800)
+    articles = service.get_news("DEEP", start, NOW)
+    assert len(articles) >= 795  # every day of the 800-day range, not a capped first page
+    assert len(provider.windows) >= 9  # fetched in 90-day windows
+    assert provider.windows[0][1] >= NOW - timedelta(minutes=1)  # newest window first

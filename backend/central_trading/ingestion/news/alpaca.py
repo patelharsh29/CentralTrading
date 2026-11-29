@@ -7,6 +7,7 @@ that makes multi-year sentiment backtests possible.
 
 from __future__ import annotations
 
+import time
 from datetime import datetime, timezone
 
 import httpx
@@ -14,7 +15,7 @@ import httpx
 from ...config import Settings
 from ...providers import ProviderNotConfiguredError
 from ..types import KNOWN_CRYPTO, NewsArticle
-from .base import NewsError, NewsProvider, news_registry
+from .base import NewsError, NewsProvider, NewsRateLimitedError, news_registry
 
 
 def _to_alpaca(symbol: str) -> str:
@@ -43,7 +44,7 @@ class AlpacaNews(NewsProvider):
             "APCA-API-SECRET-KEY": settings.alpaca_api_secret or "",
         })
 
-    def get_news(self, symbols: list[str], start: datetime, end: datetime, limit: int = 1000) -> list[NewsArticle]:
+    def get_news(self, symbols: list[str], start: datetime, end: datetime, limit: int | None = None) -> list[NewsArticle]:
         params = {
             "symbols": ",".join(_to_alpaca(s) for s in symbols),
             "start": start.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
@@ -53,17 +54,26 @@ class AlpacaNews(NewsProvider):
             "include_content": "false",
         }
         out: list[NewsArticle] = []
-        while len(out) < limit:
-            resp = self._client.get("/v1beta1/news", params=params)
-            if resp.status_code >= 400:
-                raise NewsError(f"Alpaca news HTTP {resp.status_code}: {resp.text[:200]}")
-            body = resp.json()
+        while limit is None or len(out) < limit:
+            body = self._get_page(params)
             out.extend(self._parse(item) for item in body.get("news", []))
             token = body.get("next_page_token")
             if not token:
                 break
             params["page_token"] = token
-        return out[:limit]
+        return out if limit is None else out[:limit]
+
+    def _get_page(self, params: dict) -> dict:
+        # The free plan allows ~200 requests/minute; back off politely on 429.
+        for attempt in range(6):
+            resp = self._client.get("/v1beta1/news", params=params)
+            if resp.status_code == 429:
+                time.sleep(min(30.0, float(resp.headers.get("Retry-After", 2 ** attempt))))
+                continue
+            if resp.status_code >= 400:
+                raise NewsError(f"Alpaca news HTTP {resp.status_code}: {resp.text[:200]}")
+            return resp.json()
+        raise NewsRateLimitedError("Alpaca news rate limit: retries exhausted")
 
     @staticmethod
     def _parse(item: dict) -> NewsArticle:

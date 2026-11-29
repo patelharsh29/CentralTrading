@@ -25,8 +25,12 @@ class NewsProvider(ABC):
     name: str = "base"
 
     @abstractmethod
-    def get_news(self, symbols: list[str], start: datetime, end: datetime, limit: int = 1000) -> list[NewsArticle]:
-        """Articles mentioning any of ``symbols`` published in [start, end]."""
+    def get_news(self, symbols: list[str], start: datetime, end: datetime, limit: int | None = None) -> list[NewsArticle]:
+        """Articles mentioning any of ``symbols`` published in [start, end].
+
+        ``limit=None`` means *all* of them. Callers that need complete history
+        (backtests) must never get a silently truncated result.
+        """
 
 
 news_registry: ProviderRegistry[NewsProvider] = ProviderRegistry("news")

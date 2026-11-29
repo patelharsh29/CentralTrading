@@ -28,11 +28,11 @@ class SyntheticNews(NewsProvider):
     def __init__(self, settings: Settings | None = None) -> None:
         pass
 
-    def get_news(self, symbols: list[str], start: datetime, end: datetime, limit: int = 1000) -> list[NewsArticle]:
+    def get_news(self, symbols: list[str], start: datetime, end: datetime, limit: int | None = None) -> list[NewsArticle]:
         out: list[NewsArticle] = []
         for symbol in symbols:
             day = start.astimezone(timezone.utc).replace(hour=14, minute=0, second=0, microsecond=0)
-            while day <= end and len(out) < limit:
+            while day <= end and (limit is None or len(out) < limit):
                 h = int(hashlib.sha256(f"{symbol}{day.date()}".encode()).hexdigest()[:8], 16)
                 if h % 3 == 0:  # roughly one story every three days
                     title, _ = _TEMPLATES[h % len(_TEMPLATES)]

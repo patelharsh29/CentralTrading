@@ -29,7 +29,7 @@ class CompositeNewsProvider(NewsProvider):
             raise ProviderNotConfiguredError("No news provider is configured")
         self.providers = providers
 
-    def get_news(self, symbols: list[str], start: datetime, end: datetime, limit: int = 1000) -> list[NewsArticle]:
+    def get_news(self, symbols: list[str], start: datetime, end: datetime, limit: int | None = None) -> list[NewsArticle]:
         merged: dict[str, NewsArticle] = {}
         errors = []
         for provider in self.providers:

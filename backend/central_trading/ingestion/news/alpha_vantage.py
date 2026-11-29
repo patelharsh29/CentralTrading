@@ -38,7 +38,7 @@ class AlphaVantageNews(NewsProvider):
         self._key = settings.alpha_vantage_api_key
         self._client = client or httpx.Client(timeout=30.0)
 
-    def get_news(self, symbols: list[str], start: datetime, end: datetime, limit: int = 1000) -> list[NewsArticle]:
+    def get_news(self, symbols: list[str], start: datetime, end: datetime, limit: int | None = None) -> list[NewsArticle]:
         articles: list[NewsArticle] = []
         # One request per symbol: AV ANDs multiple tickers together, which
         # would only return articles mentioning *all* of them.
@@ -49,7 +49,7 @@ class AlphaVantageNews(NewsProvider):
                 "time_from": start.astimezone(timezone.utc).strftime("%Y%m%dT%H%M"),
                 "time_to": end.astimezone(timezone.utc).strftime("%Y%m%dT%H%M"),
                 "sort": "LATEST",
-                "limit": min(limit, 1000),
+                "limit": min(limit or 1000, 1000),  # API maximum per request
                 "apikey": self._key,
             }
             resp = self._client.get(self.URL, params=params)

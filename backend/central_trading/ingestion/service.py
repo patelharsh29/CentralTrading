@@ -33,6 +33,25 @@ log = logging.getLogger(__name__)
 # most recent daily bar may have been partial when we stored it, and
 # providers occasionally revise the last few bars.
 _TAIL_OVERLAP = timedelta(days=3)
+NEWS_WINDOW = timedelta(days=90)
+
+
+def _windows(a: datetime, b: datetime, size: timedelta, backwards: bool) -> list[tuple[datetime, datetime]]:
+    """Split [a, b] into consecutive windows, newest-first if ``backwards``."""
+    out = []
+    if backwards:
+        hi = b
+        while hi > a:
+            lo = max(a, hi - size)
+            out.append((lo, hi))
+            hi = lo
+    else:
+        lo = a
+        while lo < b:
+            hi = min(b, lo + size)
+            out.append((lo, hi))
+            lo = hi
+    return out
 
 
 class IngestionService:
@@ -103,26 +122,39 @@ class IngestionService:
         return self._news
 
     def get_news(self, symbol: str, start: datetime, end: datetime) -> list[NewsArticle]:
-        """Read-through like ``get_bars``; watermarks use the pseudo-timeframe "news"."""
+        """Read-through like ``get_bars``; watermarks use the pseudo-timeframe "news".
+
+        News is fetched in fixed windows, and the watermark grows one completed
+        window at a time, moving outward from the range already covered. A
+        failure part-way through therefore never marks unfetched history as
+        covered. An earlier version fetched one capped page set for the whole
+        range and recorded the full range, which silently left multi-year
+        backtests without most of their news.
+        """
         symbol = normalize_symbol(symbol)
         now = datetime.now(timezone.utc)
         start, end = utc(start), min(utc(end), now)
         with session_scope() as session:
             bars_repo, news_repo = MarketDataRepository(session), NewsRepository(session)
-            for a, b in self._missing_ranges(bars_repo.watermark(symbol, "news"), start, end):
-                try:
-                    articles = self.news.get_news([symbol], a, b)
-                except NewsError as exc:
-                    # Quota, plan, or outage: serve what we have and don't
-                    # advance the watermark, so the gap is retried later.
-                    log.warning("news fetch failed for %s: %s", symbol, exc)
-                    continue
-                stored = news_repo.upsert_articles(articles)
-                bars_repo.set_watermark(symbol, "news", a, b)
-                if stored:
-                    self.bus.publish("news.articles", {
-                        "article_ids": [x.id for x in articles], "tickers": [symbol]
-                    })
+            watermark = bars_repo.watermark(symbol, "news")
+            for a, b in self._missing_ranges(watermark, start, end):
+                # Head gaps (and first fetches) grow backwards from the covered
+                # range; tail gaps grow forwards. Either way coverage stays contiguous.
+                backwards = watermark is None or b <= watermark[0] + timedelta(days=1)
+                for lo, hi in _windows(a, b, NEWS_WINDOW, backwards):
+                    try:
+                        articles = self.news.get_news([symbol], lo, hi)
+                    except NewsError as exc:
+                        # Quota, plan, or outage: keep what we have; the gap is retried later.
+                        log.warning("news fetch failed for %s (%s..%s): %s", symbol, lo.date(), hi.date(), exc)
+                        break
+                    stored = news_repo.upsert_articles(articles)
+                    bars_repo.set_watermark(symbol, "news", lo, hi)
+                    session.commit()  # keep progress if a later window fails
+                    if stored:
+                        self.bus.publish("news.articles", {
+                            "article_ids": [x.id for x in articles], "tickers": [symbol]
+                        })
             return news_repo.load_articles(symbol, start, end)
 
     def ingest_news(self, symbols: list[str], start: datetime, end: datetime) -> dict[str, int]:
