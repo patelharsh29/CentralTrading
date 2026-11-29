@@ -51,6 +51,7 @@ struct Config {
     int stop_cooldown = 5;           // bars to stay flat after a stop-out
     int atr_period = 14;
     double max_drawdown = 0.25;      // kill switch: flatten and halt; 0 disables
+    int halt_bars = 0;               // bars to stay flat after a trip, then resume; 0 = halt for good
 
     // Forecast combination
     double forecast_correlation = 0.5;    // assumed avg correlation between rules (FDM)

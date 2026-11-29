@@ -46,7 +46,7 @@ struct Target {  // desired holding after the latest bar
 
 struct RiskEvent {
     std::int64_t ts;
-    std::string type;  // "stop" | "kill_switch"
+    std::string type;  // "stop" | "kill_switch" | "resume"
     std::string symbol;
 };
 
@@ -59,8 +59,10 @@ struct BacktestResult {
     std::vector<RiskEvent> events;
     std::size_t fills = 0;
     double total_costs = 0.0;
+    Relative relative;      // strategy vs. buy & hold over the same window
     double turnover = 0.0;  // annualised traded notional / average equity
-    bool halted = false;
+    bool halted = false;    // still halted after the last bar
+    int kill_switch_trips = 0;
 };
 
 // `bars` must be sorted by (ts, instrument); `symbols[i]` names instrument i.

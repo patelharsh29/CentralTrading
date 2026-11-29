@@ -71,4 +71,48 @@ Metrics compute_metrics(const std::vector<double>& equity, double periods_per_ye
     return m;
 }
 
+Relative compute_relative(const std::vector<double>& equity, const std::vector<double>& benchmark, double periods_per_year) {
+    Relative r;
+    const std::size_t n = std::min(equity.size(), benchmark.size());
+    if (n < 3) return r;
+    std::vector<double> rs, rb, ra;
+    for (std::size_t i = 1; i < n; ++i) {
+        if (equity[i - 1] <= 0 || benchmark[i - 1] <= 0) continue;
+        rs.push_back(equity[i] / equity[i - 1] - 1.0);
+        rb.push_back(benchmark[i] / benchmark[i - 1] - 1.0);
+        ra.push_back(rs.back() - rb.back());
+    }
+    const double m = static_cast<double>(ra.size());
+    if (m < 2) return r;
+    auto mean = [](const std::vector<double>& v) { double t = 0; for (double x : v) t += x; return t / static_cast<double>(v.size()); };
+    const double ms = mean(rs), mb = mean(rb), ma = mean(ra);
+    double vs = 0, vb = 0, cov = 0, va = 0, m3 = 0, m4 = 0;
+    for (std::size_t i = 0; i < ra.size(); ++i) {
+        vs += (rs[i] - ms) * (rs[i] - ms);
+        vb += (rb[i] - mb) * (rb[i] - mb);
+        cov += (rs[i] - ms) * (rb[i] - mb);
+        const double d = ra[i] - ma;
+        va += d * d;
+        m3 += d * d * d;
+        m4 += d * d * d * d;
+    }
+    const double sd_a = std::sqrt(va / (m - 1));
+    const double pop_sd_a = std::sqrt(va / m);
+    r.beta = vb > 0 ? cov / vb : 0.0;
+    r.correlation = vs > 0 && vb > 0 ? cov / std::sqrt(vs * vb) : 0.0;
+    r.tracking_error = sd_a * std::sqrt(periods_per_year);
+    if (sd_a > 0) {
+        const double sr_a = ma / sd_a;
+        r.information_ratio = sr_a * std::sqrt(periods_per_year);
+        const double skew = (m3 / m) / std::pow(pop_sd_a, 3);
+        const double kurt = (m4 / m) / std::pow(pop_sd_a, 4);
+        r.psr_vs_benchmark = probabilistic_sharpe(sr_a, 0.0, static_cast<int>(m), skew, kurt);
+    }
+    const double years = m / periods_per_year;
+    if (years > 0 && equity[n - 1] > 0 && benchmark[n - 1] > 0) {
+        r.excess_cagr = std::pow(equity[n - 1] / equity[0], 1.0 / years) - std::pow(benchmark[n - 1] / benchmark[0], 1.0 / years);
+    }
+    return r;
+}
+
 }  // namespace ct

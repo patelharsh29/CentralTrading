@@ -144,6 +144,22 @@ private:
     int state_ = 0;
 };
 
+// Constant forecast: "be long by default". Carver treats a permanent long
+// position as a legitimate rule for assets that earn a risk premium
+// (equities). Trend, news and ML forecasts then raise or lower exposure
+// around an invested core instead of starting from cash every time.
+class Hold final : public Rule {
+public:
+    explicit Hold(double level) : level_(level) {}
+    void update(const Bar&, double) override {}
+    bool ready() const override { return true; }
+    double forecast() const override { return cap_forecast(level_); }
+    std::string name() const override { return "hold"; }
+
+private:
+    double level_;
+};
+
 // Pass-through rules for inputs computed upstream in Python.
 class ColumnRule final : public Rule {
 public:
@@ -168,9 +184,10 @@ std::unique_ptr<Rule> make_rule(const RuleSpec& s, const Config& c) {
     if (s.name == "breakout") return std::make_unique<Breakout>(int_param(s, 0, 40));
     if (s.name == "meanrev") return std::make_unique<MeanReversion>(int_param(s, 0, 20));
     if (s.name == "rsi2") return std::make_unique<ConnorsRsi2>();
+    if (s.name == "hold") return std::make_unique<Hold>(s.params.empty() ? 10.0 : s.params[0]);
     if (s.name == "sentiment") return std::make_unique<ColumnRule>("sentiment", &Bar::sentiment, c.sentiment_scalar);
     if (s.name == "external") return std::make_unique<ColumnRule>("external", &Bar::signal, c.external_scalar);
-    throw std::invalid_argument("unknown rule '" + s.name + "' (known: ewmac, tsmom, breakout, meanrev, rsi2, sentiment, external)");
+    throw std::invalid_argument("unknown rule '" + s.name + "' (known: ewmac, tsmom, breakout, meanrev, rsi2, hold, sentiment, external)");
 }
 
 std::vector<RuleSpec> parse_rules(const std::string& text) {

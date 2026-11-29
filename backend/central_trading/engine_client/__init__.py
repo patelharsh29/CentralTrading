@@ -51,6 +51,7 @@ class EngineConfig:
     stop_atr_multiple: float = 3.0
     stop_cooldown: int = 5
     max_drawdown: float = 0.25
+    halt_bars: int = 0  # 0 = halt for good after a kill-switch trip; >0 = pause, then resume
     sentiment_scalar: float = 25.0
     external_scalar: float = 20.0
     risk_free: float = 0.0

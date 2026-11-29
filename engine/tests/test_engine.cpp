@@ -191,6 +191,49 @@ void test_csv_round_trip() {
     CHECK(threw);
 }
 
+
+void test_hold_rule_stays_invested() {
+    // A choppy, trendless series: trend rules sit out, a long bias stays in.
+    std::vector<double> drift;
+    for (int i = 0; i < 400; ++i) drift.push_back(i % 40 < 20 ? 0.003 : -0.0025);
+    ct::Config c = trend_config();
+    c.rules = ct::parse_rules("hold");
+    c.max_position_weight = 1.0;
+    c.vol_target = 0.5;
+    const auto r = ct::run_backtest(series(drift), {"HOLD"}, c);
+    CHECK(r.metrics.avg_invested > 0.9);
+    CHECK(r.targets[0].forecast == 10.0);
+}
+
+void test_kill_switch_pauses_then_resumes() {
+    std::vector<double> drift(300, 0.002);
+    drift.insert(drift.end(), 60, -0.02);   // crash trips the switch
+    drift.insert(drift.end(), 200, 0.004);  // recovery: a resumable switch should re-enter
+    ct::Config c = trend_config();
+    c.rules = ct::parse_rules("ewmac:8:32");
+    c.max_position_weight = 1.0;
+    c.max_drawdown = 0.05;
+    c.halt_bars = 20;
+    const auto r = ct::run_backtest(series(drift), {"CRASH"}, c);
+    bool resumed = false;
+    for (const auto& e : r.events) resumed = resumed || e.type == "resume";
+    CHECK(r.kill_switch_trips >= 1);
+    CHECK(resumed);
+    CHECK(!r.halted);
+    CHECK(r.targets[0].units > 0.0);  // back in the market for the recovery
+}
+
+void test_relative_stats() {
+    std::vector<double> bench = {100, 101, 99, 103, 104, 102, 106};
+    const auto same = ct::compute_relative(bench, bench, 252);
+    CHECK_NEAR(same.beta, 1.0, 1e-9);
+    CHECK_NEAR(same.excess_cagr, 0.0, 1e-12);
+    std::vector<double> better = {100, 102, 101, 106, 108, 107, 112};
+    const auto rel = ct::compute_relative(better, bench, 252);
+    CHECK(rel.psr_vs_benchmark > 0.5);
+    CHECK(rel.excess_cagr > 0.0);
+}
+
 }  // namespace
 
 int main() {
@@ -203,6 +246,9 @@ int main() {
     test_costs_reduce_returns();
     test_long_only_never_shorts();
     test_csv_round_trip();
+    test_hold_rule_stays_invested();
+    test_kill_switch_pauses_then_resumes();
+    test_relative_stats();
     if (g_failures) {
         std::fprintf(stderr, "%d check(s) failed\n", g_failures);
         return 1;

@@ -18,6 +18,8 @@
 //                  "Algorithmic Trading", 2013, ch. 2-3)
 //   rsi2           Connors & Alvarez (2008) "Short Term Trading Strategies
 //                  That Work": RSI(2) pullbacks with a 200-day trend filter
+//   hold:F         constant forecast F (default 10): a long bias for assets
+//                  with a risk premium (Carver, Systematic Trading)
 //   sentiment      time-decayed news sentiment from the NLP pipeline
 //   external       bet size from the ML signal model (AFML ch. 10)
 #pragma once

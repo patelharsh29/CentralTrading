@@ -90,8 +90,21 @@ private:
         const double equity = mark_to_market();
         peak_equity_ = std::max(peak_equity_, equity);
         const double drawdown = peak_equity_ > 0 ? 1.0 - equity / peak_equity_ : 0.0;
-        if (!halted_ && cfg_.max_drawdown > 0 && drawdown >= cfg_.max_drawdown) {
+        // The kill switch measures drawdown from its own peak, which resets when
+        // trading resumes; the reported drawdown always uses the true peak.
+        risk_peak_ = std::max(risk_peak_, equity);
+        if (halted_ && cfg_.halt_bars > 0 && --halt_remaining_ <= 0) {
+            // Models "a human reviewed it and restarted": resume with a fresh
+            // drawdown budget instead of sitting in cash forever.
+            halted_ = false;
+            risk_peak_ = equity;
+            result_.events.push_back({ts, "resume", ""});
+        }
+        const double risk_drawdown = risk_peak_ > 0 ? 1.0 - equity / risk_peak_ : 0.0;
+        if (!halted_ && cfg_.max_drawdown > 0 && risk_drawdown >= cfg_.max_drawdown) {
             halted_ = true;
+            halt_remaining_ = cfg_.halt_bars;
+            ++result_.kill_switch_trips;
             result_.events.push_back({ts, "kill_switch", ""});
             for (auto& inst : instruments_) inst.pending = -inst.units;  // flatten at the next open
         }
@@ -315,7 +328,12 @@ private:
         }
         result_.metrics = compute_metrics(eq, cfg_.periods_per_year, cfg_.risk_free);
         result_.benchmark = compute_metrics(bench, cfg_.periods_per_year, cfg_.risk_free);
+        result_.relative = compute_relative(eq, bench, cfg_.periods_per_year);
         result_.metrics.exposure = eq.empty() ? 0.0 : static_cast<double>(exposed) / static_cast<double>(eq.size());
+        double gross_sum = 0.0;
+        for (std::size_t k = start; k < curve_.size(); ++k) gross_sum += curve_[k].gross;
+        result_.metrics.avg_invested = eq.empty() ? 0.0 : gross_sum / static_cast<double>(eq.size());
+        result_.benchmark.avg_invested = eq.empty() ? 0.0 : 1.0;
 
         double wins = 0.0, losses = 0.0, sum_ret = 0.0;
         int closed = 0, winners = 0;
@@ -348,8 +366,9 @@ private:
     Config cfg_;
     std::vector<Instrument> instruments_;
     double instrument_weight_ = 1.0, idm_ = 1.0;
-    double cash_, bench_cash_ = 0.0, peak_equity_ = 0.0, traded_notional_ = 0.0;
+    double cash_, bench_cash_ = 0.0, peak_equity_ = 0.0, risk_peak_ = 0.0, traded_notional_ = 0.0;
     bool halted_ = false, started_ = false;
+    int halt_remaining_ = 0;
     long start_index_ = -1;
     std::vector<EquityPoint> curve_;
     BacktestResult result_;

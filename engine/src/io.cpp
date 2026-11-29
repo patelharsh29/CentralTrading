@@ -115,6 +115,7 @@ void apply_setting(Config& c, const std::string& raw_key, const std::string& raw
         {"stop_cooldown", [](Config& c, auto& n, auto&) { c.stop_cooldown = static_cast<int>(n(0, 1000)); }},
         {"atr_period", [](Config& c, auto& n, auto&) { c.atr_period = static_cast<int>(n(1, 1000)); }},
         {"max_drawdown", [](Config& c, auto& n, auto&) { c.max_drawdown = n(0, 1); }},
+        {"halt_bars", [](Config& c, auto& n, auto&) { c.halt_bars = static_cast<int>(n(0, 100000)); }},
         {"forecast_correlation", [](Config& c, auto& n, auto&) { c.forecast_correlation = n(0, 1); }},
         {"instrument_correlation", [](Config& c, auto& n, auto&) { c.instrument_correlation = n(0, 1); }},
         {"sentiment_scalar", [](Config& c, auto& n, auto&) { c.sentiment_scalar = n(0, 1000); }},
@@ -188,7 +189,7 @@ void write_metrics(JsonWriter& w, const Metrics& m) {
     w.key("sharpe").num(m.sharpe).key("sortino").num(m.sortino).key("max_drawdown").num(m.max_drawdown);
     w.key("calmar").num(m.calmar).key("skew").num(m.skew).key("excess_kurtosis").num(m.kurtosis);
     w.key("psr").num(m.psr).key("win_rate").num(m.win_rate).key("profit_factor").num(m.profit_factor);
-    w.key("avg_trade_return").num(m.avg_trade_return).key("exposure").num(m.exposure);
+    w.key("avg_trade_return").num(m.avg_trade_return).key("exposure").num(m.exposure).key("avg_invested").num(m.avg_invested);
     w.key("num_trades").integer(m.num_trades).key("periods").integer(m.periods);
     w.close('}');
 }
@@ -203,7 +204,11 @@ std::string to_json(const BacktestResult& r, const Config& c) {
     w.key("benchmark");
     write_metrics(w, r.benchmark);
     w.key("fills").integer(static_cast<long long>(r.fills)).key("total_costs").num(r.total_costs);
-    w.key("turnover").num(r.turnover).key("halted").boolean(r.halted);
+    w.key("turnover").num(r.turnover).key("halted").boolean(r.halted).key("kill_switch_trips").integer(r.kill_switch_trips);
+    w.key("relative").open('{').key("psr_vs_benchmark").num(r.relative.psr_vs_benchmark);
+    w.key("information_ratio").num(r.relative.information_ratio).key("tracking_error").num(r.relative.tracking_error);
+    w.key("beta").num(r.relative.beta).key("correlation").num(r.relative.correlation);
+    w.key("excess_cagr").num(r.relative.excess_cagr).close('}');
     w.key("equity_curve").open('[');
     for (const auto& p : r.curve) {
         w.open('{').key("ts").integer(p.ts).key("equity").num(p.equity).key("drawdown").num(p.drawdown);
