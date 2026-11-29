@@ -87,8 +87,10 @@ class SignalService:
             days = f.index[f.get("news_count", pd.Series(0.0, index=f.index)) > 0]
             news_since[s] = days.min().date().isoformat() if len(days) else None
         overall = record.get("_all", {})
-        trusted = (overall.get("auc") is not None and overall.get("calls", 0) >= self.settings.prediction_min_calls
-                   and overall["auc"] >= self.settings.prediction_min_auc)
+        trusted = self.settings.prediction_min_auc <= 0 or (
+            overall.get("auc") is not None and overall.get("calls", 0) >= self.settings.prediction_min_calls
+            and overall["auc"] >= self.settings.prediction_min_auc
+            and overall.get("accuracy", 0) >= overall.get("base_rate", 1))  # must beat always-guessing too
         result = {
             "predictions": [{"symbol": s, **latest[s], "track_record": record.get(s, {}), "news_since": news_since.get(s)}
                             for s in symbols if s in latest],

@@ -104,6 +104,21 @@ export interface Metrics {
   profit_factor: number;
   num_trades: number;
   exposure: number;
+  avg_invested?: number;
+}
+
+export interface Relative {
+  psr_vs_benchmark: number;
+  information_ratio: number;
+  excess_cagr: number;
+  beta: number;
+}
+
+export interface PredictionGate {
+  open: boolean;
+  auc: number | null;
+  calls: number;
+  share_open: number;
 }
 
 export interface Backtest {
@@ -121,6 +136,42 @@ export interface Backtest {
   turnover: number;
   halted: boolean;
   period: { start: string | null; end: string | null };
+  relative?: Relative;
+  kill_switch_trips?: number;
+  prediction_gate?: PredictionGate | null;
+}
+
+export interface TrackRecord {
+  calls: number;
+  accuracy?: number;
+  base_rate?: number;
+  auc?: number;
+  confident_calls?: number;
+  confident_accuracy?: number | null;
+}
+
+export interface Prediction {
+  symbol: string;
+  as_of: string;
+  prob_up: number;
+  bet_size: number;
+  horizon_days: number;
+  move_pct: number;
+  drivers: { factor: string; effect: number }[];
+  snapshot: {
+    return_1m: number; return_3m: number; rsi: number; volatility_annual: number;
+    news_sentiment: number; news_last_week: number; market_return_1m: number;
+  };
+  track_record: TrackRecord;
+  news_since: string | null;
+}
+
+export interface PredictionsResponse {
+  predictions: Prediction[];
+  overall: TrackRecord;
+  trading_on_predictions: boolean;
+  gate: { min_auc: number; min_calls: number };
+  history_start: string;
 }
 
 export interface Order {

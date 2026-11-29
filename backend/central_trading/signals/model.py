@@ -140,10 +140,12 @@ def gate_signals(probs: dict[str, pd.Series], ds: Dataset, min_auc: float = 0.52
 
     Every ``step`` trading days we score the model's past out-of-sample
     calls whose outcomes were already known (label resolved before that
-    date). If their AUC is at least ``min_auc`` over at least ``min_calls``
-    calls, the next block's predictions are passed to the engine; otherwise
-    they are NaN and the engine leaves the prediction rule out of the blend.
-    Only past performance decides, so the gate adds no look-ahead.
+    date). The next block's predictions are passed to the engine only if,
+    over at least ``min_calls`` calls, (1) their AUC is at least ``min_auc``
+    *and* (2) their accuracy is at least that of always guessing the more
+    common outcome. Otherwise they are NaN and the engine leaves the
+    prediction rule out of the blend. Only past performance decides, so
+    the gate adds no look-ahead. ``min_auc <= 0`` disables the gate.
     """
     raw = {s: scale_forecast(pd.Series(bet_size(p.fillna(0.5).to_numpy()), index=p.index)).where(p.notna())
            for s, p in probs.items()}
@@ -159,7 +161,8 @@ def gate_signals(probs: dict[str, pd.Series], ds: Dataset, min_auc: float = 0.52
         end = dates[min(i + step, len(dates)) - 1]
         known = calls[calls.t1 < start]
         auc = float(roc_auc_score(known.y, known.p)) if len(known) >= min_calls and known.y.nunique() == 2 else None
-        is_open = auc is not None and auc >= min_auc
+        beats_guessing = len(known) > 0 and ((known.p > 0.5) == (known.y == 1)).mean() >= max(known.y.mean(), 1 - known.y.mean())
+        is_open = min_auc <= 0 or (auc is not None and auc >= min_auc and beats_guessing)
         for s, series in raw.items():
             block = series.loc[(series.index >= start) & (series.index <= end)]
             total_days += int(block.notna().sum())

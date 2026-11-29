@@ -91,6 +91,7 @@ struct StrategySpec: Codable, Hashable {
     let horizon: String
     let useSentiment: Bool
     let useMl: Bool
+    let longBias: Bool?  // absent on strategies created before it existed
     let allowShort: Bool
     let maxDrawdownPct: Double
     let stopLossAtr: Double
@@ -117,6 +118,19 @@ struct Metrics: Codable, Hashable {
     let psr: Double
     let winRate: Double
     let numTrades: Int
+    let avgInvested: Double?
+}
+
+struct RelativeStats: Codable, Hashable {
+    let psrVsBenchmark: Double
+    let excessCagr: Double
+}
+
+struct PredictionGate: Codable, Hashable {
+    let open: Bool
+    let auc: Double?
+    let calls: Int
+    let shareOpen: Double
 }
 
 struct CurvePoint: Codable, Hashable {
@@ -150,6 +164,38 @@ struct Backtest: Codable, Identifiable, Hashable {
     let totalCosts: Double
     let halted: Bool
     let period: Period
+    let relative: RelativeStats?
+    let killSwitchTrips: Int?
+    let predictionGate: PredictionGate?
+}
+
+struct TrackRecord: Codable, Hashable {
+    let calls: Int
+    let accuracy: Double?
+    let baseRate: Double?
+    let auc: Double?
+}
+
+struct Prediction: Codable, Identifiable, Hashable {
+    struct Driver: Codable, Hashable {
+        let factor: String
+        let effect: Double
+    }
+    let symbol: String
+    let probUp: Double
+    let horizonDays: Int
+    let movePct: Double
+    let drivers: [Driver]
+    let trackRecord: TrackRecord
+    let newsSince: String?
+    var id: String { symbol }
+}
+
+struct PredictionsResponse: Codable {
+    let predictions: [Prediction]
+    let overall: TrackRecord
+    let tradingOnPredictions: Bool
+    let historyStart: String
 }
 
 struct BacktestSummary: Codable, Identifiable {

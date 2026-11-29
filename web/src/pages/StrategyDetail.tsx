@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { api, fmt } from "../api";
 import LineChart from "../components/LineChart";
+import PredictionsPanel from "../components/PredictionsPanel";
 import type { Backtest, Metrics, Order, Strategy } from "../types";
 
 function MetricCard({ label, value, bench, good }: { label: string; value: string; bench?: string; good?: boolean }) {
@@ -24,8 +25,10 @@ function MetricsGrid({ m, b, bt }: { m: Metrics; b: Metrics; bt: Backtest }) {
       <MetricCard label="Sortino" value={fmt.num(m.sortino)} />
       <MetricCard label="Win rate" value={fmt.pct(m.win_rate, 0)} />
       <MetricCard label="Trades" value={String(m.num_trades)} />
-      <MetricCard label="Prob. Sharpe > 0" value={fmt.pct(m.psr, 0)} />
-      <MetricCard label={`Deflated Sharpe (${bt.trials} trial${bt.trials > 1 ? "s" : ""})`} value={fmt.pct(bt.deflated_sharpe, 0)} />
+      <MetricCard label="Chance it beats cash" value={fmt.pct(m.psr, 0)} />
+      {bt.relative && <MetricCard label="Chance it beats buy & hold" value={fmt.pct(bt.relative.psr_vs_benchmark, 0)} good={bt.relative.psr_vs_benchmark >= 0.5} />}
+      <MetricCard label={`Chance it's real skill (${bt.trials} run${bt.trials > 1 ? "s" : ""})`} value={fmt.pct(bt.deflated_sharpe, 0)} />
+      {m.avg_invested !== undefined && <MetricCard label="Average invested" value={fmt.pct(m.avg_invested, 0)} bench="100%" />}
       <MetricCard label="Costs paid" value={fmt.money(bt.total_costs)} />
     </div>
   );
@@ -110,6 +113,8 @@ export default function StrategyDetail() {
         </div>
       </div>
 
+      <PredictionsPanel symbols={s.symbols} usesPredictions={s.use_ml} />
+
       {orders && (
         <div className="card">
           <h2>Rebalance result</h2>
@@ -132,7 +137,18 @@ export default function StrategyDetail() {
               series={[{ name: "Strategy", color: "#e11d2e", values: curve.map((p) => p.equity) },
                 { name: "Buy & hold", color: "#71717a", values: curve.map((p) => p.benchmark) }]} />
             <MetricsGrid m={bt.metrics} b={bt.benchmark} bt={bt} />
-            {bt.halted && <div className="error">The max-drawdown kill switch tripped during this backtest; the strategy flattened and stopped trading.</div>}
+            {bt.prediction_gate && (
+              <div className="notice">
+                AI predictions voted on {fmt.pct(bt.prediction_gate.share_open, 0)} of days. They only vote once their past calls
+                show real skill (AUC ≥ 0.52); latest AUC {bt.prediction_gate.auc?.toFixed(3) ?? "n/a"} over {bt.prediction_gate.calls} calls.
+              </div>
+            )}
+            {(bt.kill_switch_trips ?? 0) > 0 && (
+              <div className="notice">
+                The kill switch tripped {bt.kill_switch_trips} time{bt.kill_switch_trips === 1 ? "" : "s"}: the strategy went to cash,
+                paused about a month, then resumed. In live trading it stays paused until you re-activate it.
+              </div>
+            )}
             <p className="faint" style={{ fontSize: 13, margin: 0 }}>
               Fills at the next day's open with slippage and market impact. Deflated Sharpe estimates the chance that
               the result reflects real skill after accounting for how many times you've re-run this strategy.

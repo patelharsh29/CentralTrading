@@ -11,6 +11,12 @@ struct TradingView: View {
     @State private var error: String?
     @State private var created: Strategy?
 
+    /// Predict the stocks in the user's strategies, or a few large caps to start.
+    private var predictionSymbols: [String] {
+        let fromStrategies = Array(NSOrderedSet(array: strategies.flatMap(\.spec.symbols))) as? [String] ?? []
+        return fromStrategies.isEmpty ? ["AAPL", "MSFT", "NVDA"] : Array(fromStrategies.prefix(6))
+    }
+
     var body: some View {
         NavigationStack {
             ScrollView {
@@ -61,6 +67,8 @@ struct TradingView: View {
                             .card()
                         }
                     }
+
+                    PredictionsCard(symbols: predictionSymbols)
 
                     if let positions = account?.positions, !positions.isEmpty {
                         Text("Positions").font(.headline).foregroundStyle(Theme.text)
@@ -194,6 +202,8 @@ struct StrategyDetailView: View {
                 }
                 .card()
 
+                PredictionsCard(symbols: strategy.spec.symbols, usesPredictions: strategy.spec.useMl)
+
                 if let rebalance {
                     VStack(alignment: .leading, spacing: 8) {
                         Text("Rebalance result").font(.headline).foregroundStyle(Theme.text)
@@ -289,13 +299,25 @@ struct BacktestSection: View {
                 MetricTile(label: "Sharpe", value: Format.num(m.sharpe), sub: "Buy & hold \(Format.num(b.sharpe))")
                 MetricTile(label: "Max drawdown", value: Format.pct(m.maxDrawdown), sub: "Buy & hold \(Format.pct(b.maxDrawdown))")
                 MetricTile(label: "Volatility", value: Format.pct(m.annVol), sub: "Buy & hold \(Format.pct(b.annVol))")
-                MetricTile(label: "Prob. Sharpe > 0", value: Format.pct(m.psr, digits: 0))
-                MetricTile(label: "Deflated Sharpe (\(bt.trials))", value: Format.pct(bt.deflatedSharpe, digits: 0))
+                MetricTile(label: "Chance it beats cash", value: Format.pct(m.psr, digits: 0))
+                if let rel = bt.relative {
+                    MetricTile(label: "Chance it beats buy & hold", value: Format.pct(rel.psrVsBenchmark, digits: 0),
+                               color: rel.psrVsBenchmark >= 0.5 ? Theme.gain : Theme.loss)
+                }
+                MetricTile(label: "Real skill (\(bt.trials) runs)", value: Format.pct(bt.deflatedSharpe, digits: 0))
+                if let invested = m.avgInvested {
+                    MetricTile(label: "Average invested", value: Format.pct(invested, digits: 0), sub: "Buy & hold 100%")
+                }
                 MetricTile(label: "Trades", value: "\(m.numTrades)", sub: "Win rate \(Format.pct(m.winRate, digits: 0))")
                 MetricTile(label: "Costs paid", value: Format.money(bt.totalCosts))
             }
-            if bt.halted {
-                ErrorBanner(message: "The max-drawdown kill switch tripped; the strategy flattened and stopped.")
+            if let gate = bt.predictionGate {
+                Text("AI predictions voted on \(Format.pct(gate.shareOpen, digits: 0)) of days. They only vote once past calls show real skill (latest AUC \(gate.auc.map { Format.num($0, digits: 3) } ?? "n/a") over \(gate.calls) calls).")
+                    .font(.caption).foregroundStyle(Theme.muted)
+            }
+            if let trips = bt.killSwitchTrips, trips > 0 {
+                Text("The kill switch tripped \(trips) time(s): the strategy went to cash, paused about a month, then resumed. Live, it stays paused until you re-activate it.")
+                    .font(.caption).foregroundStyle(Theme.muted)
             }
             Text("Next-day fills with slippage and impact. Hypothetical results, not a guarantee of future returns.")
                 .font(.caption2).foregroundStyle(Theme.faint)

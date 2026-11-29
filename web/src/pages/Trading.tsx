@@ -3,6 +3,7 @@ import { Link, useNavigate } from "react-router-dom";
 import { api, fmt } from "../api";
 import { useAuth } from "../auth";
 import LineChart from "../components/LineChart";
+import PredictionsPanel from "../components/PredictionsPanel";
 import type { AccountSummary, MarketSnapshot, Order, Strategy } from "../types";
 
 const EXAMPLES = [
@@ -23,6 +24,7 @@ export default function Trading() {
   const [error, setError] = useState("");
   const [symbol, setSymbol] = useState("NVDA");
   const [market, setMarket] = useState<MarketSnapshot | null>(null);
+  const [predictSymbols, setPredictSymbols] = useState<string[]>(["AAPL", "MSFT", "NVDA"]);
 
   useEffect(() => {
     api.get<Strategy[]>("/trading/strategies").then(setStrategies);
@@ -110,6 +112,8 @@ export default function Trading() {
           )}
         </div>
       </div>
+
+      <PredictionsPanel symbols={predictSymbols} editable onChange={setPredictSymbols} />
 
       <div className="card">
         <form className="row spread" onSubmit={lookup}>
