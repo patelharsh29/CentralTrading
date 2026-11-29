@@ -9,7 +9,7 @@ struct LoginView: View {
         VStack(spacing: 20) {
             Spacer()
 
-            Text("Sentio")
+            Text("Central Trading")
                 .font(.system(size: 40, weight: .bold))
 
             Text("AI trading, chat, and code — one app.")

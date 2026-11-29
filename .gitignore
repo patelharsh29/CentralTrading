@@ -14,12 +14,12 @@ docs/internal/
 secrets/
 
 # --- iOS / Xcode ---
-SentioIOS/**/xcuserdata/
-SentioIOS/**/*.xcuserstate
-SentioIOS/**/DerivedData/
-SentioIOS/**/.build/
-SentioIOS/**/Pods/
-SentioIOS/**/*.xcworkspace/xcuserdata/
+ios/**/xcuserdata/
+ios/**/*.xcuserstate
+ios/**/DerivedData/
+ios/**/.build/
+ios/**/Pods/
+ios/**/*.xcworkspace/xcuserdata/
 
 # --- Python ---
 __pycache__/

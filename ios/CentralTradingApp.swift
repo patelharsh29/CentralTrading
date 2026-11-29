@@ -1,7 +1,7 @@
 import SwiftUI
 
 @main
-struct SentioApp: App {
+struct CentralTradingApp: App {
     @StateObject private var authService = AuthService()
 
     var body: some Scene {

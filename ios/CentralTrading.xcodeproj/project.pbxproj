@@ -17,7 +17,7 @@
 		D934EB4430583D8000F90AA5 /* APIService.swift in Sources */ = {isa = PBXBuildFile; fileRef = D934EB3330583D8000F90AA5 /* APIService.swift */; };
 		D934EB4530583D8000F90AA5 /* TradingView.swift in Sources */ = {isa = PBXBuildFile; fileRef = D934EB3B30583D8000F90AA5 /* TradingView.swift */; };
 		D934EB4630583D8000F90AA5 /* SubscriptionView.swift in Sources */ = {isa = PBXBuildFile; fileRef = D934EB3A30583D8000F90AA5 /* SubscriptionView.swift */; };
-		D934EB4730583D8000F90AA5 /* SentioApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = D934EB3230583D8000F90AA5 /* SentioApp.swift */; };
+		D934EB4730583D8000F90AA5 /* CentralTradingApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = D934EB3230583D8000F90AA5 /* CentralTradingApp.swift */; };
 		D934EB4830583D8000F90AA5 /* MainTabView.swift in Sources */ = {isa = PBXBuildFile; fileRef = D934EB3930583D8000F90AA5 /* MainTabView.swift */; };
 /* End PBXBuildFile section */
 
@@ -45,7 +45,7 @@
 		D934EB2E30583D8000F90AA5 /* ChatMessage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatMessage.swift; sourceTree = "<group>"; };
 		D934EB2F30583D8000F90AA5 /* SubscriptionTier.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SubscriptionTier.swift; sourceTree = "<group>"; };
 		D934EB3030583D8000F90AA5 /* User.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = User.swift; sourceTree = "<group>"; };
-		D934EB3230583D8000F90AA5 /* SentioApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SentioApp.swift; sourceTree = "<group>"; };
+		D934EB3230583D8000F90AA5 /* CentralTradingApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CentralTradingApp.swift; sourceTree = "<group>"; };
 		D934EB3330583D8000F90AA5 /* APIService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = APIService.swift; sourceTree = "<group>"; };
 		D934EB3430583D8000F90AA5 /* AuthService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AuthService.swift; sourceTree = "<group>"; };
 		D934EB3530583D8000F90AA5 /* FeatureFlagService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FeatureFlagService.swift; sourceTree = "<group>"; };
@@ -86,7 +86,7 @@
 			children = (
 				D934EB2D30583D8000F90AA5 /* {Models,Services,Views} */,
 				D934EB3130583D8000F90AA5 /* Models */,
-				D934EB3230583D8000F90AA5 /* SentioApp.swift */,
+				D934EB3230583D8000F90AA5 /* CentralTradingApp.swift */,
 				D934EB3630583D8000F90AA5 /* Services */,
 				D934EB3C30583D8000F90AA5 /* Views */,
 				D934EAEE30583C1100F90AA5 /* Products */,
@@ -227,7 +227,7 @@
 					};
 				};
 			};
-			buildConfigurationList = D934EAE830583C1100F90AA5 /* Build configuration list for PBXProject "Sentio" */;
+			buildConfigurationList = D934EAE830583C1100F90AA5 /* Build configuration list for PBXProject "CentralTrading" */;
 			developmentRegion = en;
 			hasScannedForEncodings = 0;
 			knownRegions = (
@@ -287,7 +287,7 @@
 				D934EB4430583D8000F90AA5 /* APIService.swift in Sources */,
 				D934EB4530583D8000F90AA5 /* TradingView.swift in Sources */,
 				D934EB4630583D8000F90AA5 /* SubscriptionView.swift in Sources */,
-				D934EB4730583D8000F90AA5 /* SentioApp.swift in Sources */,
+				D934EB4730583D8000F90AA5 /* CentralTradingApp.swift in Sources */,
 				D934EB4830583D8000F90AA5 /* MainTabView.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
@@ -588,7 +588,7 @@
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
-		D934EAE830583C1100F90AA5 /* Build configuration list for PBXProject "Sentio" */ = {
+		D934EAE830583C1100F90AA5 /* Build configuration list for PBXProject "CentralTrading" */ = {
 			isa = XCConfigurationList;
 			buildConfigurations = (
 				D934EB0C30583C1200F90AA5 /* Debug */,

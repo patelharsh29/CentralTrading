@@ -1,4 +1,4 @@
-# Sentio
+# Central Trading
 
 An AI-assisted platform for conversational AI and personal trading automation, spanning web and iOS.
 
@@ -8,8 +8,8 @@ Early development. Architecture and internal roadmap are not published in this r
 
 ## Structure
 
-- `SentioIOS/` — iOS app (Swift/SwiftUI)
-- `SentioAndriod/` — Android app (Kotlin/Compose) — on hold, picked back up later
+- `ios/` — iOS app (Swift/SwiftUI)
+- `CentralTradingAndroid/` — Android app (Kotlin/Compose) — on hold, picked back up later
 - Backend, data pipeline, and infra live in separate directories/services as they're built out.
 
 ## Contributing

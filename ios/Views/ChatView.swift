@@ -26,7 +26,7 @@ struct ChatView: View {
                 }
 
                 HStack {
-                    TextField("Message Sentio...", text: $draft)
+                    TextField("Message Central Trading...", text: $draft)
                         .textFieldStyle(.roundedBorder)
                     Button("Send") { sendMessage() }
                         .disabled(draft.trimmingCharacters(in: .whitespaces).isEmpty)
