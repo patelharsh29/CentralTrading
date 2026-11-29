@@ -22,10 +22,12 @@ from ..ingestion.service import IngestionService
 from ..ingestion.storage import bars_to_frame
 from ..sentiment.pipeline import SentimentPipeline
 from .features import FEATURE_COLUMNS, build_features
-from .model import LabelConfig, build_dataset, evaluate, make_classifier, walk_forward_signals
+from .model import (LabelConfig, build_dataset, evaluate, latest_predictions, make_classifier, track_record,
+                    walk_forward_probabilities, walk_forward_signals)
 from .validation import bet_size
 
 log = logging.getLogger(__name__)
+_PREDICTION_CACHE: dict = {}
 
 
 class SignalService:
@@ -35,13 +37,23 @@ class SignalService:
         self.ingestion = ingestion or IngestionService(self.settings)
         self.sentiment = sentiment or SentimentPipeline(self.settings, self.ingestion)
 
+    MARKET_SYMBOL = "SPY"
+
     def frames(self, symbols: list[str], start: datetime, end: datetime, with_sentiment: bool = True) -> dict[str, pd.DataFrame]:
         out = {}
+        try:
+            market = bars_to_frame(self.ingestion.get_bars(self.MARKET_SYMBOL, start, end))["close"]
+        except Exception as exc:  # market context is an enhancement
+            log.warning("no market (SPY) data: %s", exc)
+            market = None
         for symbol in symbols:
             bars = bars_to_frame(self.ingestion.get_bars(symbol, start, end))
             if bars.empty:
                 log.warning("no bars for %s", symbol)
                 continue
+            if market is not None and not market.empty:
+                # Latest market close at or before each bar: never a future value.
+                bars["mkt_close"] = market.reindex(bars.index, method="ffill")
             if with_sentiment:
                 try:
                     bars = bars.join(self.sentiment.daily_features(symbol, bars.index))
@@ -50,8 +62,46 @@ class SignalService:
             out[symbol] = bars
         return out
 
-    def walk_forward(self, frames: dict[str, pd.DataFrame]) -> dict[str, pd.Series]:
-        return walk_forward_signals(frames)
+    def walk_forward(self, frames: dict[str, pd.DataFrame]) -> tuple[dict[str, pd.Series], dict]:
+        """Skill-gated walk-forward signals for the engine, plus the gate's status."""
+        return walk_forward_signals(frames, min_auc=self.settings.prediction_min_auc,
+                                    min_calls=self.settings.prediction_min_calls)
+
+    def predictions(self, symbols: list[str], years: int = 8) -> dict:
+        """Today's prediction per symbol plus the model's out-of-sample track record.
+
+        Cached for 30 minutes per symbol set: training is seconds, not free.
+        """
+        key = (tuple(sorted(symbols)), datetime.now(timezone.utc).strftime("%Y-%m-%d %H"), datetime.now(timezone.utc).minute // 30)
+        if key in _PREDICTION_CACHE:
+            return _PREDICTION_CACHE[key]
+        end = datetime.now(timezone.utc)
+        frames = self.frames(symbols, end - timedelta(days=365 * years + 420), end)
+        if not frames:
+            raise ValueError("No market data for these symbols")
+        probs, ds = walk_forward_probabilities(frames)
+        record = track_record(probs, ds)
+        latest = latest_predictions(frames)
+        news_since = {}
+        for s, f in frames.items():
+            days = f.index[f.get("news_count", pd.Series(0.0, index=f.index)) > 0]
+            news_since[s] = days.min().date().isoformat() if len(days) else None
+        overall = record.get("_all", {})
+        trusted = (overall.get("auc") is not None and overall.get("calls", 0) >= self.settings.prediction_min_calls
+                   and overall["auc"] >= self.settings.prediction_min_auc)
+        result = {
+            "predictions": [{"symbol": s, **latest[s], "track_record": record.get(s, {}), "news_since": news_since.get(s)}
+                            for s in symbols if s in latest],
+            "overall": overall,
+            # Whether these predictions currently get a vote in trades (the skill gate).
+            "trading_on_predictions": trusted,
+            "gate": {"min_auc": self.settings.prediction_min_auc, "min_calls": self.settings.prediction_min_calls},
+            "trained_on": sorted(frames),
+            "history_start": min(f.index.min() for f in frames.values()).date().isoformat(),
+        }
+        _PREDICTION_CACHE.clear()  # keep one entry: bounded memory
+        _PREDICTION_CACHE[key] = result
+        return result
 
     def _path(self, name: str) -> Path:
         path = Path(self.settings.model_dir)

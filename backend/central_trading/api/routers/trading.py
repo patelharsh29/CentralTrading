@@ -12,8 +12,11 @@ from ...accounts.fees import effective_fee_pct, performance_fee
 from ...accounts.models import User
 from ...config import Settings
 from ...engine_client import EngineError, EngineNotBuiltError
+from ...accounts.tiers import get_tier
 from ...ingestion.service import IngestionService
+from ...ingestion.types import normalize_symbol
 from ...sentiment.pipeline import SentimentPipeline
+from ...signals.service import SignalService
 from ...trading.models import BacktestRun, EquitySnapshot, OrderRecord, Strategy
 from ...trading.service import TradingService
 from ...trading.strategy import StrategySpec
@@ -173,6 +176,19 @@ def market(symbol: str = Query(min_length=1, max_length=16), settings: Settings 
         snapshot = None
     return {"symbol": bars[-1].symbol, "last": bars[-1].close, "as_of": bars[-1].ts,
             "history": [{"date": b.ts.date().isoformat(), "close": b.close} for b in bars], "sentiment": snapshot}
+
+
+@router.get("/predictions")
+def predictions(symbols: str = Query(min_length=1, max_length=200, description="Comma-separated, e.g. AAPL,MSFT"),
+                user: User = Depends(current_user), settings: Settings = Depends(settings_dep)):
+    """The model's current call per symbol, what drove it, and its past accuracy."""
+    if not get_tier(user.tier).ml_signals and not user.is_master:
+        raise HTTPException(403, "AI predictions are included in Pro and Elite - upgrade to see them")
+    wanted = list(dict.fromkeys(normalize_symbol(s) for s in symbols.split(",") if s.strip()))[:12]
+    try:
+        return SignalService(settings).predictions(wanted)
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
 
 
 @router.get("/fees")

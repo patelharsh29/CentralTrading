@@ -234,6 +234,17 @@ void test_relative_stats() {
     CHECK(rel.excess_cagr > 0.0);
 }
 
+
+void test_missing_prediction_does_not_dilute_other_rules() {
+    // Same trend data; one run has an external rule with no predictions at all.
+    const auto bars = series(std::vector<double>(500, 0.0015));
+    ct::Config trend = trend_config(), with_ml = trend_config();
+    with_ml.rules = ct::parse_rules("ewmac:16:64,external@3");
+    const auto a = ct::run_backtest(bars, {"T"}, trend);
+    const auto b = ct::run_backtest(bars, {"T"}, with_ml);
+    CHECK_NEAR(a.targets[0].units, b.targets[0].units, 1e-9);  // NaN predictions don't vote
+}
+
 }  // namespace
 
 int main() {
@@ -249,6 +260,7 @@ int main() {
     test_hold_rule_stays_invested();
     test_kill_switch_pauses_then_resumes();
     test_relative_stats();
+    test_missing_prediction_does_not_dilute_other_rules();
     if (g_failures) {
         std::fprintf(stderr, "%d check(s) failed\n", g_failures);
         return 1;

@@ -85,9 +85,12 @@ class TradingService:
         frames = self.signals.frames(spec.symbols, start, end, with_sentiment=spec.use_sentiment)
         if not frames:
             raise AccountError("No market data for these symbols", 422)
+        self.prediction_gate: dict | None = None
         if spec.use_ml:
-            for symbol, series in self.signals.walk_forward(frames).items():
-                frames[symbol]["signal"] = series.reindex(frames[symbol].index).fillna(0.0)
+            signals, self.prediction_gate = self.signals.walk_forward(frames)
+            for symbol, series in signals.items():
+                # NaN stays NaN: no trusted prediction -> the engine gives it no vote.
+                frames[symbol]["signal"] = series.reindex(frames[symbol].index)
         return frames
 
     # -- backtests -------------------------------------------------------------

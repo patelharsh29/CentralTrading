@@ -67,11 +67,11 @@ class EngineConfig:
         return args
 
 
-def _column(df: pd.DataFrame, *names: str):
+def _column(df: pd.DataFrame, *names: str, missing: float = 0.0):
     for name in names:
         if name in df:
-            return df[name].fillna(0.0).to_numpy()
-    return 0.0
+            return df[name].fillna(missing).to_numpy()
+    return missing
 
 
 class EngineClient:
@@ -99,7 +99,9 @@ class EngineClient:
                 "volume": df["volume"].to_numpy(),
                 # The sentiment pipeline's decayed score; "sentiment" accepted for hand-built frames.
                 "sentiment": _column(df, "sent_score", "sentiment"),
-                "signal": _column(df, "signal"),
+                # NaN (written as an empty field) = no trusted prediction: the
+                # engine leaves the external rule out of the blend for that bar.
+                "signal": _column(df, "signal", missing=float("nan")),
             })
             parts.append(part)
         if not parts:

@@ -165,7 +165,7 @@ class ColumnRule final : public Rule {
 public:
     ColumnRule(std::string name, double Bar::*column, double scalar) : name_(std::move(name)), column_(column), scalar_(scalar) {}
     void update(const Bar& b, double) override { value_ = b.*column_; }
-    bool ready() const override { return true; }
+    bool ready() const override { return !std::isnan(value_); }  // NaN = no vote this bar
     double forecast() const override { return cap_forecast(value_ * scalar_); }
     std::string name() const override { return name_; }
 

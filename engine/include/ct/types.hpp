@@ -6,6 +6,7 @@
 #pragma once
 
 #include <cstdint>
+#include <limits>
 #include <string>
 #include <vector>
 
@@ -16,7 +17,10 @@ struct Bar {
     int instrument = -1;  // index into the symbol table
     double open = 0, high = 0, low = 0, close = 0, volume = 0;
     double sentiment = 0;  // time-decayed news sentiment, [-1, 1]
-    double signal = 0;     // external (ML) bet size, [-1, 1]
+    // External (ML) bet size in [-1, 1]. NaN means "no trusted prediction":
+    // the `external` rule is then left out of the forecast blend entirely,
+    // rather than voting zero and diluting every other rule.
+    double signal = std::numeric_limits<double>::quiet_NaN();
 };
 
 // One forecasting rule and its parameters, e.g. "ewmac:16:64@0.5".

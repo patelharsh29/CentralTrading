@@ -125,6 +125,13 @@ class Settings(BaseSettings):
     flag_live_trading: bool = False  # real-money orders; paper trading is always on
     trading_kill_switch: bool = False  # global: blocks every new order instantly
 
+    # --- Prediction skill gate ---------------------------------------------------
+    # ML predictions only drive trades once their out-of-sample record shows
+    # skill: AUC at least this high over at least this many resolved calls.
+    # Set PREDICTION_MIN_AUC=0 to let predictions trade regardless (not advised).
+    prediction_min_auc: float = 0.52
+    prediction_min_calls: int = 200
+
     # --- Business rules ---------------------------------------------------------
     default_performance_fee_pct: float = Field(5.0, ge=0, le=100)
 

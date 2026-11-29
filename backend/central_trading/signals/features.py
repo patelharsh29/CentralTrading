@@ -21,7 +21,22 @@ TECHNICAL_COLUMNS = [
     "ret_1", "ret_5", "ret_21", "ret_63", "vol_21", "vol_ratio", "zscore_20", "rsi_14",
     "ewmac_16_64", "dist_high_252", "volume_z", "ffd_logprice",
 ]
-FEATURE_COLUMNS = TECHNICAL_COLUMNS + SENTIMENT_COLUMNS
+# Market context (from SPY): a stock's next move depends heavily on the
+# market's regime, and relative strength vs the market is one of the most
+# persistent cross-sectional effects (Jegadeesh & Titman 1993).
+MARKET_COLUMNS = ["mkt_ret_21", "mkt_vol_21", "rel_strength_63"]
+FEATURE_COLUMNS = TECHNICAL_COLUMNS + MARKET_COLUMNS + SENTIMENT_COLUMNS
+
+# Human-readable groups, used to explain what drove a prediction.
+FEATURE_GROUPS: dict[str, list[str]] = {
+    "News sentiment": ["sent_score", "sent_novelty"],
+    "News volume": ["sent_attention", "news_count"],
+    "Medium-term trend": ["ret_21", "ret_63", "ewmac_16_64", "dist_high_252", "ffd_logprice"],
+    "Short-term moves": ["ret_1", "ret_5", "zscore_20", "rsi_14"],
+    "Volatility": ["vol_21", "vol_ratio"],
+    "Trading volume": ["volume_z"],
+    "Market backdrop": ["mkt_ret_21", "mkt_vol_21", "rel_strength_63"],
+}
 
 
 def ffd_weights(d: float, threshold: float = 1e-4, max_len: int = 500) -> np.ndarray:
@@ -74,8 +89,20 @@ def technical_features(bars: pd.DataFrame) -> pd.DataFrame:
     return f.replace([np.inf, -np.inf], np.nan)
 
 
+def market_features(bars: pd.DataFrame) -> pd.DataFrame:
+    """Uses the ``mkt_close`` column (SPY) when the frame has it, else zeros."""
+    f = pd.DataFrame(0.0, index=bars.index, columns=MARKET_COLUMNS)
+    if "mkt_close" not in bars or not bars["mkt_close"].notna().any():
+        return f
+    m = np.log(bars["mkt_close"].ffill())
+    f["mkt_ret_21"] = m.diff(21)
+    f["mkt_vol_21"] = m.diff().rolling(21).std()
+    f["rel_strength_63"] = np.log(bars["close"]).diff(63) - m.diff(63)
+    return f
+
+
 def build_features(bars: pd.DataFrame, sentiment: pd.DataFrame | None = None) -> pd.DataFrame:
-    f = technical_features(bars)
+    f = technical_features(bars).join(market_features(bars))
     sent = sentiment.reindex(bars.index) if sentiment is not None else None
     for col in SENTIMENT_COLUMNS:
         f[col] = sent[col].fillna(0.0) if sent is not None and col in sent else 0.0

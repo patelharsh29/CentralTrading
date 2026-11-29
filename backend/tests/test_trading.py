@@ -96,3 +96,15 @@ def test_backtest_rebalance_and_bank_deposit(client):
     after = client.get("/api/trading/account", headers=h).json()["account"]["cash"]
     assert after == pytest.approx(before + 5000)
     assert client.get("/api/trading/fees", headers=h).json()["enabled"] is False
+
+
+def test_predictions_are_gated_by_plan(client):
+    free = {"Authorization": f"Bearer {_token(client, 'free-pred@example.com')}"}
+    assert client.get("/api/trading/predictions?symbols=AAPL", headers=free).status_code == 403
+    owner = client.post("/api/auth/login", json={"email": "owner@example.com", "password": "correct-horse-1"})
+    if owner.status_code != 200:
+        owner = client.post("/api/auth/signup", json={"email": "owner@example.com", "password": "correct-horse-1"})
+    h = {"Authorization": f"Bearer {owner.json()['token']}"}
+    body = client.get("/api/trading/predictions?symbols=PREDA,PREDB", headers=h).json()
+    assert [p["symbol"] for p in body["predictions"]] == ["PREDA", "PREDB"]
+    assert "accuracy" in body["overall"] and body["predictions"][0]["drivers"]
