@@ -83,15 +83,15 @@ def get_session() -> Iterator[Session]:
 
 # Domains that own tables. Imported for their side effect of registering
 # tables on Base.metadata; a domain that doesn't exist yet is skipped.
-_MODEL_MODULES = ("ingestion", "accounts", "trading")
+_MODEL_MODULES = ("ingestion.models", "accounts.models", "billing.providers", "chat.models", "trading.models")
 
 
 def import_all_models() -> None:
-    for domain in _MODEL_MODULES:
+    for module in _MODEL_MODULES:
         try:
-            importlib.import_module(f"{__package__}.{domain}.models")
+            importlib.import_module(f"{__package__}.{module}")
         except ModuleNotFoundError as exc:
-            if exc.name and exc.name.startswith(f"{__package__}.{domain}"):
+            if exc.name and exc.name.startswith(f"{__package__}.{module.split('.')[0]}"):
                 continue
             raise
 
