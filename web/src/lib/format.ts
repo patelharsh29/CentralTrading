@@ -38,7 +38,10 @@ export const f = {
   },
   date(iso: string | null | undefined): string {
     if (!iso) return DASH;
-    const d = new Date(iso);
+    // A date-only string ("2026-11-30") is a calendar day, but `new Date()`
+    // reads it as midnight UTC, which is the previous evening in the Americas.
+    const day = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso);
+    const d = day ? new Date(+day[1], +day[2] - 1, +day[3]) : new Date(iso);
     return Number.isNaN(d.getTime()) ? iso : d.toLocaleDateString(undefined, { month: "short", day: "numeric" });
   },
   datetime(iso: string | null | undefined): string {

@@ -67,6 +67,13 @@ class Settings(BaseSettings):
     # email in the User-Agent (https://www.sec.gov/os/accessing-edgar-data).
     # Set it in .env; it is sent only to sec.gov and never logged.
     sec_contact_email: str = ""
+    # Global cap on paid LLM calls per UTC day (0 = no cap). A public beta sets it
+    # so sign-ups can't run up the API bill; per-user chat limits apply as well.
+    llm_daily_call_limit: int = 0
+    # A single-container deployment (e.g. a free Hugging Face Space) runs on
+    # SQLite with periodic backups (``ops.backup``) instead of Postgres. Only
+    # for small paper-trading betas: SQLite has one writer at a time.
+    allow_sqlite_in_production: bool = False
 
     # --- Alpaca (market data, news, stock + crypto execution) ---------------
     alpaca_api_key: str | None = None
@@ -205,7 +212,7 @@ class Settings(BaseSettings):
         if self.environment != "production":
             return
         missing = [n for n in ("jwt_secret", "credential_encryption_key") if not getattr(self, n)]
-        if self.is_sqlite:
+        if self.is_sqlite and not self.allow_sqlite_in_production:
             missing.append("database_url (Postgres)")
         if missing:
             raise RuntimeError("Production config incomplete: " + ", ".join(missing))

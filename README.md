@@ -1,43 +1,217 @@
 # Central Trading
 
-An AI-assisted platform for conversational AI and personal trading automation, on web and iOS.
+A paper-trading platform with machine-learning auto-traders, plain-English
+strategies, a live portfolio, and options research, on web and iOS.
+**Paper money only.**
 
-## Status
+**Live demo:** _deploying, link coming shortly_. It's a free beta: sign up
+with any email and you get a $100,000 paper account.
 
-Early development: paper trading only.
+![Portfolio](docs/screenshots/portfolio.png)
 
-## Structure
+The project is also a learning lab for what quant and ML engineers do. Every
+model is judged out of sample, and every claim in this README was measured;
+the numbers are in [Measured results](#measured-results).
+
+---
+
+## What it does
+
+| Page | What you can do |
+|---|---|
+| **Portfolio** | Watch your total value update live (Server-Sent Events), see every holding with the strategy that owns it, follow every order as it happens, and **Cash out** (pause everything, then sell everything) in one click. |
+| **Stocks / Crypto** | Browse the whole market (13,000+ US stocks, every tradable coin). Start an **AI auto-trader** that ranks the market daily and sizes positions by forecast volatility; it shows its real out-of-sample track record before you start it. Write **practice strategies** in plain English. |
+| **Practice strategies** | *"Buy $5,000 of AAPL and sell when it peaks"*. Claude compiles the words into exact rules and reads them back to you before anything runs. Each plan comes with a backtest against buy & hold and a chat to adjust it. Every change is shown as a proposal and applied only when you press Apply. |
+| **Options** | A volatility scanner (implied vs forecast volatility), a per-symbol outlook, defined-risk paper spreads, and the research behind them. The **options auto-trader is "coming soon"**: it launches only when a strategy beats buy & hold after costs, on SPY, QQQ and IWM, and survives a 2020-style crash. |
+| **Chat** | A general AI assistant that knows the markets. |
+
+| | |
+|---|---|
+| ![Stocks](docs/screenshots/stocks.png) | ![Practice strategy](docs/screenshots/practice.png) |
+| ![Auto-trader](docs/screenshots/autotrader.png) | ![Options](docs/screenshots/options.png) |
+| ![Crypto](docs/screenshots/crypto.png) | ![Mobile](docs/screenshots/mobile.png) |
+
+### How the AI auto-traders decide (honestly)
+
+Each day the worker trains an ensemble of seven models on the most liquid
+stocks or coins:
+
+* scikit-learn gradient boosting, LightGBM, XGBoost, random forest, ridge,
+  an MLP, and a PyTorch MLP.
+
+It then follows a rule fixed **before** looking at any results:
+
+1. trade the **ML ensemble** if its out-of-sample track record passes a
+   significance test;
+2. otherwise trade the **factor rules** (momentum, 52-week high, low
+   volatility) if *they* pass;
+3. otherwise **hold the index** (SPY or BTC) and say so on the page.
+
+Today the crypto trader runs the ML ensemble, which has real tested skill.
+The stock trader holds SPY, because no stock model has beaten the market
+out of sample. Details are under [Measured results](#measured-results).
+
+---
+
+## Run it locally
+
+Requirements: Python 3.12, Node 20+, CMake 3.20+ with a C++20 compiler.
+Xcode 16+ is needed for iOS. Docker is optional.
+
+```bash
+git clone https://github.com/patelharsh29/Sentio.git && cd Sentio
+cp .env.example .env     # every key is optional: missing providers fall back to offline mocks
+make setup               # Python venv + backend deps, web deps, C++ engine build
+make api                 # API   -> http://localhost:8000   (OpenAPI docs at /docs)
+make worker              # models, auto-traders, practice plans (separate terminal)
+make web                 # web   -> http://localhost:5173
+```
+
+The whole production-like stack (Postgres/TimescaleDB, Redis, API, worker,
+web) runs in Docker:
+
+```bash
+docker compose up --build   # web on http://localhost:5173
+```
+
+**Useful `.env` keys** (all free tiers work):
+
+| Key | What it enables |
+|---|---|
+| `ALPACA_API_KEY`, `ALPACA_API_SECRET` | Real market data (paper account keys are fine). Without them: synthetic prices. |
+| `ANTHROPIC_API_KEY` | Claude for chat, strategy compiling and strategy chat. Without it: a rule-based compiler and a mock chat. |
+| `FLAG_OPEN_BETA=true` | Every paper feature free for all sign-ups (the hosted beta uses this). |
+| `LLM_DAILY_CALL_LIMIT` | A global daily cap on paid LLM calls. |
+| `SEC_CONTACT_EMAIL` | Your email, which SEC EDGAR requires for the fundamentals research data. |
+
+**iOS:** open `ios/CentralTrading.xcodeproj` in Xcode and run it on a
+simulator while the API is running. Settings → Server points it at another
+host.
+
+**Tests:**
+
+```bash
+make test        # C++ engine tests + 349 backend tests
+```
+
+> **Intel Mac:** if LightGBM/XGBoost fail to import with a `libomp` error,
+> copy `sklearn/.dylibs/libomp.dylib` next to each library's `.so`. Homebrew's
+> libomp no longer supports Intel.
+
+---
+
+## Architecture
+
+```
+            web (React + TS) ─┐                 ┌─ Alpaca (market data, paper broker)
+           iOS (SwiftUI) ─────┼── FastAPI ──────┼─ Anthropic Claude (chat, compiling)
+                              │   (sync + SSE)  └─ SEC EDGAR, Yahoo (research history)
+                              │
+        worker: model loop ───┤ thread 1: rebuild the ML models daily (minutes of CPU)
+                trading loop ─┘ thread 2: auto-traders + practice plans every 5 min
+                              │
+          Postgres / SQLite ──┴── C++20 backtest engine (subprocess, JSON over stdio)
+```
 
 | Path | What |
 |---|---|
-| `backend/` | Python services: data ingestion, sentiment, ML signals, and the FastAPI app |
-| `engine/` | C++20 backtesting and execution engine (no third-party dependencies) |
-| `web/` | React + TypeScript web app |
-| `ios/` | SwiftUI iOS app |
-| `infra/` | Dockerfiles, Kubernetes manifests, Terraform (AWS) |
-| `docs/architecture/` | Design notes: why each component is built the way it is |
+| `backend/central_trading/` | FastAPI app, worker, ML (`ml/`), risk and sizing (`risk/`), auto-traders, practice plans, strategy chat, portfolio, options, research tooling (`ml/research/`), long-history data (`ingestion/history/`) |
+| `engine/` | C++20 backtester: Carver-style forecasts, vol targeting, realistic fills, parallel parameter sweeps. No third-party dependencies. |
+| `web/` | React + TypeScript (Vite), black and red theme |
+| `ios/` | SwiftUI app with the same features (local build) |
+| `infra/` | Docker Compose, Kubernetes, Terraform, and the Hugging Face single-container deployment |
+| `docs/architecture/` | Why each component is built the way it is, with the book and paper behind every algorithm |
 
-## Quick start
+Every external service sits behind a provider registry, so swapping
+Alpaca, Claude or Stripe is a config change
+([`docs/architecture/05-backend.md`](docs/architecture/05-backend.md)). The
+quant sources are listed in
+[`docs/architecture/quant-references.md`](docs/architecture/quant-references.md),
+including:
 
-Requirements: Python 3.12, Node 20+, CMake 3.20+ with a C++20 compiler, Xcode 16+ (for iOS).
+* Carver, *Systematic Trading*;
+* López de Prado, *Advances in Financial Machine Learning*;
+* Gu, Kelly & Xiu (2020);
+* Grinold & Kahn, *Active Portfolio Management*;
+* Corsi (2009, the HAR volatility model).
+
+---
+
+## Measured results
+
+All numbers are out of sample: walk-forward, with the purged final 12 months
+held back in a lockbox. Rank IC is the correlation between the model's
+ranking and what actually happened next; 0 means no skill.
+
+### Prediction skill
+
+| Model | Data | Rank IC | t-stat | Verdict |
+|---|---|---|---|---|
+| **Crypto ensemble** (30 coins, 7-day horizon) | Alpaca, 2022–2026, 251 weeks | **0.109** | **5.75** | Real skill, traded |
+| Stock ensemble (500 stocks, 21-day) | Alpaca, 2022–2026, 52 months | 0.003 | 0.13 | No skill, so the trader holds SPY |
+| Stock ensemble, price features | 30 years of point-in-time S&P 500 (1997–2025), 345 months | 0.0145 | 1.63 | Not significant |
+| … plus SEC fundamentals | same, with fundamentals from 2010 onward | 0.0164 | 1.91 | Not significant |
+| … split by era | 1997–2007 / 2008–15 / 2016–25 | 0.028 / 0.008 / 0.001 | 1.95 / 0.50 / 0.05 | Edge decayed after publication (McLean & Pontiff 2016) |
+| 30 Optuna trials (LightGBM) | research window | best 0.006 | 0.19 → 0.00 after correcting for 30 tries | Tuning can't create skill |
+| News sentiment: FinBERT vs word lists | 6,031 articles, 2026 | −0.03 / −0.04 | −1.2 / −1.9 | No predictive power yet |
+
+Backtests (after costs):
+
+| Strategy | CAGR | Sharpe | Max drawdown |
+|---|---|---|---|
+| Crypto auto-trader | 17.2% | 0.70 | −35% |
+| BTC buy & hold | 8.2% | 0.41 | −67% |
+| … with mean-variance sizing (research) | 25.7% | 0.92 | −32% |
+
+The mean-variance improvement is within noise, so it isn't shipped.
+
+### Engineering
+
+| What | Result |
+|---|---|
+| Live-portfolio load test, 500 concurrent users | Every stream updates every ~3 s with 0 errors. Getting there fixed a stream that held a database connection for its lifetime, a thread-pool/connection-pool deadlock at 200 users, and a thundering herd on price fetches. |
+| C++ parallel parameter sweep, 60 backtests | 234 ms on 1 thread, 30 ms on 12 threads (7.8×), with bit-identical results |
+| GPU (Apple/AMD via MPS) vs CPU | FinBERT 3.4× faster on the GPU. The small MLP is *not*: at batch 512 the CPU wins; at 4096 they tie. |
+| HAR vs EWMA volatility forecasts | HAR has lower error on 16 of 16 stocks; the portfolio effect is within noise |
+| Options simulator validation | Reproduces the CBOE PUT index (7.9% vs 8.0% a year, correlation 0.88) |
+
+The full write-ups are in `docs/architecture/`:
+
+* [`09-predictions-and-validation.md`](docs/architecture/09-predictions-and-validation.md)
+* [`10-options.md`](docs/architecture/10-options.md)
+* [`11-trading-v2.md`](docs/architecture/11-trading-v2.md)
+* [`12-research-and-performance.md`](docs/architecture/12-research-and-performance.md)
+* [`13-long-history.md`](docs/architecture/13-long-history.md)
+
+---
+
+## Hosting
+
+The public beta runs as **one Docker container on a free Hugging Face
+Space**: 2 vCPU, 16 GB RAM (enough to retrain the models daily), no credit
+card. Inside the container:
+
+* nginx serves the web app and proxies `/api` to the API;
+* the worker and a backup loop run alongside.
+
+Free Spaces have no persistent disk. The database is SQLite, so user data
+is backed up to a private Hugging Face dataset every 15 minutes and
+restored on start. The trade-off: at most 15 minutes of activity lost on a
+restart. A global daily cap on paid AI calls protects the API bill.
 
 ```bash
-cp .env.example .env     # add whatever keys you have; everything else falls back to offline mocks
-make setup               # venv + backend deps + web deps + C++ engine build
-make api                 # API on http://localhost:8000 (docs at /docs)
-make web                 # web app on http://localhost:5173
+HF_TOKEN=hf_... python infra/huggingface/deploy.py   # creates/updates the Space, sets secrets, deploys
 ```
 
-iOS: open `ios/CentralTrading.xcodeproj` in Xcode and run it on a simulator while `make api` is running.
+The Kubernetes and Terraform setup in `infra/` is the scale-up path:
+Postgres/TimescaleDB, Redis, and separate API and worker pods.
 
-Full stack in Docker (Postgres/Timescale, Redis, API, workers, web): `make up`.
+## Status and scope
 
-## Tests
-
-```bash
-make test                # C++ engine tests + backend test suite
-```
-
-## Contributing
-
-This is a private project. Internal planning docs are intentionally excluded from version control (see `.gitignore`).
+* **Paper trading only.** Real-money trading and performance fees are
+  built, but switched off by default (`FLAG_LIVE_TRADING`,
+  `FLAG_PERFORMANCE_FEE`) until securities counsel approves.
+* **iOS** is a local Xcode build, not on the App Store.
+* **Next research:** less efficient markets (more crypto history, small
+  caps) and longer holding periods. The stock model stays in index mode
+  until something clears the t ≥ 3 bar in the lockbox.

@@ -72,7 +72,9 @@ enum Dates {
     private static let day: DateFormatter = {
         let f = DateFormatter()
         f.locale = Locale(identifier: "en_US_POSIX")
-        f.timeZone = TimeZone(identifier: "UTC")
+        // A date-only value is a calendar day: read it in the device's time zone,
+        // or "2026-11-30" (midnight UTC) shows as Nov 29 in the Americas.
+        f.timeZone = .current
         f.dateFormat = "yyyy-MM-dd"
         return f
     }()
