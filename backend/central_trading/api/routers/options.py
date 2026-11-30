@@ -22,7 +22,7 @@ from ..deps import current_user, db_session, settings_dep
 
 router = APIRouter(prefix="/options", tags=["options"])
 
-OPTIONS_TIERS = ("pro", "elite")
+OPTIONS_TIERS = ("pro", "beta", "elite")
 
 
 def options_user(user: User = Depends(current_user)) -> User:

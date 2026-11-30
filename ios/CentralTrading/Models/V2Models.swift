@@ -138,8 +138,11 @@ struct ModelStatus: Codable {
         let universeMetrics: PerfMetrics?
     }
     let asOf: String?
-    let modelUsed: String?  // ml_ensemble | factor_rules
+    let modelUsed: String?  // ml_ensemble | factor_rules | index
     let skill: Bool?
+    /// Index mode: no method has beaten the market, so the trader holds this fund.
+    let indexSymbol: String?
+    let indexReason: String?
     let universeSize: Int?
     let models: [ModelInfo]?
     let trackRecord: ModelTrackRecord?

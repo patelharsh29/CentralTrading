@@ -22,7 +22,7 @@ from ...accounts.models import User
 from ...brokers import BrokerError
 from ...config import Settings
 from ...portfolio.service import STREAM_INTERVAL_SECONDS, PortfolioService, stream_events
-from ..deps import current_user, db_session, settings_dep
+from ..deps import current_user, current_user_id, db_session, settings_dep
 
 router = APIRouter(prefix="/portfolio", tags=["portfolio"])
 
@@ -53,10 +53,13 @@ def summary(user: User = Depends(current_user), db: Session = Depends(db_session
 @router.get("/stream")
 def stream(interval: float = Query(STREAM_INTERVAL_SECONDS, ge=1.0, le=60.0),
            max_ticks: int | None = Query(None, ge=1, le=100_000, description="end the stream after N ticks"),
-           user: User = Depends(current_user), settings: Settings = Depends(settings_dep)) -> StreamingResponse:
-    # Only the user id crosses into the stream: each tick opens its own DB
-    # session, because the request's session is closed once streaming starts.
-    return StreamingResponse(stream_events(settings, user.id, interval=interval, max_ticks=max_ticks),
+           user_id: str = Depends(current_user_id),
+           settings: Settings = Depends(settings_dep)) -> StreamingResponse:
+    # No request-scoped session at all: FastAPI would keep it -- and its pooled
+    # connection -- until the client disconnects, so 15 open screens would pin
+    # the whole pool. ``current_user_id`` checks the token with a connection it
+    # returns immediately, and each tick opens (and promptly returns) its own.
+    return StreamingResponse(stream_events(settings, user_id, interval=interval, max_ticks=max_ticks),
                              media_type="text/event-stream",
                              headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
 

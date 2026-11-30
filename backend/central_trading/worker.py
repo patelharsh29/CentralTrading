@@ -1,18 +1,29 @@
-"""Background worker: runs active strategies on schedule.
+"""Background worker: builds the AI models and runs everything that trades on a schedule.
 
     python -m central_trading.worker            # loop forever
     python -m central_trading.worker --once     # one pass (cron / Kubernetes CronJob)
 
-Each pass rebalances every *active* strategy whose last rebalance is older
-than ``REBALANCE_EVERY``. Equities are only traded on weekdays; crypto
-trades every day. Each user is processed in its own transaction, so one
-failure can't affect anyone else.
+Two loops, on two threads, because their timescales differ by 100x:
+
+* **Trading loop** (every ``--interval`` seconds, default 5 min): classic
+  strategies, AI auto-traders and practice plans. Each user runs in its own
+  transaction, so one failure can't affect anyone else.
+* **Model loop** (every ``--model-interval`` seconds, default 10 min): checks
+  whether each market's model run is older than a day and, if so, rebuilds it
+  (minutes of CPU for 500 stocks). Running it on its own thread means a model
+  build never delays a stop-loss check by minutes. The two loops share the
+  database (SQLite: one writer, 30 s busy timeout; bulk writes commit per
+  symbol) and a per-market build lock, so a model is never built twice.
+
+The API never trains models in production (``MODEL_REFRESH_IN_API=false``);
+it shows the build state the model loop records in the database.
 """
 
 from __future__ import annotations
 
 import argparse
 import logging
+import threading
 import time
 from datetime import datetime, timedelta, timezone
 
@@ -70,18 +81,50 @@ def run_all() -> dict:
     return results
 
 
+def refresh_models() -> dict:
+    """Rebuild each market's model run if it is stale (no-op when fresh)."""
+    from .autotrader.service import ModelService
+
+    settings = get_settings()
+    classes = ["stocks"] + (["crypto"] if settings.flag_crypto_trading else [])
+    out = {}
+    for cls in classes:
+        try:
+            run = ModelService(settings).ensure_fresh(cls)
+            out[cls] = run.id if run else None
+        except Exception:
+            log.exception("model build failed for %s", cls)
+            out[cls] = "error"
+    return out
+
+
+def _model_loop(interval: float, stop: threading.Event) -> None:
+    while not stop.is_set():
+        log.info("model pass: %s", refresh_models())
+        stop.wait(interval)  # wakes early on shutdown
+
+
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--once", action="store_true")
-    parser.add_argument("--interval", type=int, default=300, help="seconds between passes")
+    parser.add_argument("--interval", type=int, default=300, help="seconds between trading passes")
+    parser.add_argument("--model-interval", type=int, default=600, help="seconds between model freshness checks")
     args = parser.parse_args()
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
     init_db()
-    while True:
+    if args.once:
+        log.info("model pass: %s", refresh_models())
         log.info("worker pass: %s", run_all())
-        if args.once:
-            return
-        time.sleep(args.interval)
+        return
+    stop = threading.Event()
+    models = threading.Thread(target=_model_loop, args=(args.model_interval, stop), name="model-loop", daemon=True)
+    models.start()
+    try:
+        while True:
+            log.info("worker pass: %s", run_all())
+            time.sleep(args.interval)
+    finally:
+        stop.set()
 
 
 if __name__ == "__main__":

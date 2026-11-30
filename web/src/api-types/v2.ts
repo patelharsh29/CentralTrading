@@ -106,8 +106,14 @@ interface RunMeta {
 
 export interface ModelPicks extends RunMeta {
   as_of: string | null;
-  model_used: "ml_ensemble" | "factor_rules" | null;
+  model_used: "ml_ensemble" | "factor_rules" | "index" | null;
   skill: boolean;
+  ml_skill?: boolean;
+  factor_skill?: boolean;
+  /** Index mode: no method has beaten the market, so the trader holds this fund. */
+  index_symbol?: string;
+  index_name?: string;
+  index_reason?: string;
   universe_size: number;
   models: { name: string; mean_ic: number | null; t_stat: number | null }[];
   track_record: TrackRecord;

@@ -11,8 +11,10 @@ RUN cmake -S . -B build -DCMAKE_BUILD_TYPE=Release && cmake --build build -j "$(
 # --- Stage 2: Python runtime ---
 FROM python:3.12-slim
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 PIP_NO_CACHE_DIR=1 \
-    ENGINE_BINARY=/app/bin/ct_engine MODEL_DIR=/app/data/models
-RUN useradd --create-home --uid 10001 app
+    ENGINE_BINARY=/app/bin/ct_engine MODEL_DIR=/app/data/models CT_DATA_DIR=/app/data
+# libgomp1: OpenMP runtime that LightGBM and XGBoost link against (not in -slim).
+RUN apt-get update && apt-get install -y --no-install-recommends libgomp1 && rm -rf /var/lib/apt/lists/* \
+    && useradd --create-home --uid 10001 app
 WORKDIR /app
 COPY backend/pyproject.toml backend/
 COPY backend/central_trading backend/central_trading

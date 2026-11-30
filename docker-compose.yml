@@ -13,6 +13,11 @@ x-backend: &backend
     DATABASE_URL: postgresql://central:central@db:5432/central_trading
     REDIS_URL: redis://redis:6379/0
     EVENT_BUS: redis
+    # The paper-trading beta: every paper feature free; the worker owns model training.
+    FLAG_OPEN_BETA: "true"
+    MODEL_REFRESH_IN_API: "false"
+  # Shared by api and worker: dev-only secrets (when JWT_SECRET isn't set) and saved models.
+  volumes: [appdata:/app/data]
   depends_on:
     db:
       condition: service_healthy
@@ -66,3 +71,4 @@ services:
 
 volumes:
   pgdata:
+  appdata:

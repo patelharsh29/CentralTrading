@@ -472,7 +472,9 @@ def test_history_ranges_synthetic():
         ts = [datetime.fromisoformat(p["t"]) for p in pts]
         assert ts == sorted(ts) and all(t.tzinfo is not None for t in ts)
         lengths[r] = len(pts)
-    assert lengths["1D"] == 79 and lengths["1W"] == 70  # 5-min session; 5 days x 30-min
+    # 1D: a full 5-minute session has 79 points; during market hours the chart
+    # (correctly) stops at "now", so fewer. 1W: 5 days x 30-min (+ today's part).
+    assert 1 <= lengths["1D"] <= 79 and 56 <= lengths["1W"] <= 70
     assert 18 <= lengths["1M"] <= 24 and 245 <= lengths["1Y"] <= 265 and lengths["5Y"] > 1200
     one_day = svc.history("MSFT", "1D")
     assert len({p["t"][:10] for p in one_day}) == 1  # a single session
@@ -480,7 +482,8 @@ def test_history_ranges_synthetic():
     # Intraday ends at that session's daily close (compare by date: before the
     # open, the latest daily bar is for a session the 1D chart doesn't show yet).
     closes = {p["t"][:10]: p["price"] for p in daily}
-    assert one_day[-1]["price"] == pytest.approx(closes[one_day[-1]["t"][:10]])
+    if len(one_day) == 79:  # only a finished session ends at its close
+        assert one_day[-1]["price"] == pytest.approx(closes[one_day[-1]["t"][:10]])
     assert svc.history("MSFT", "1D") == one_day  # deterministic
     assert svc.history("ETH/USD", "1W")
     with pytest.raises(ValueError):

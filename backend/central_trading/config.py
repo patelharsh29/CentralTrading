@@ -14,6 +14,7 @@ explicitly; ``Settings.validate_for_production`` enforces that.
 from __future__ import annotations
 
 import json
+import os
 import secrets
 from functools import lru_cache
 from pathlib import Path
@@ -23,7 +24,9 @@ from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
-DATA_DIR = REPO_ROOT / ".data"
+# Local state (dev SQLite DB, dev-only secrets, saved models). Containers set
+# CT_DATA_DIR to a writable volume: the installed package directory is read-only.
+DATA_DIR = Path(os.environ.get("CT_DATA_DIR") or REPO_ROOT / ".data")
 
 
 class Settings(BaseSettings):
@@ -119,6 +122,8 @@ class Settings(BaseSettings):
 
     # --- Feature flags (server-side, read by web + iOS at runtime) -----------
     flag_paid_subscriptions: bool = True
+    # Open beta: free signups get every paper-trading feature (the "beta" plan).
+    flag_open_beta: bool = False
     flag_performance_fee: bool = False  # legal gate: needs securities counsel first
     flag_crypto_trading: bool = True
     flag_bank_linking: bool = True
@@ -140,6 +145,23 @@ class Settings(BaseSettings):
     crypto_model_universe: int = 30  # most liquid crypto pairs
     model_history_years: int = 6
     practice_check_minutes: int = 5  # how often active practice strategies are evaluated
+    # Where models are (re)built. False (production): only the worker builds them,
+    # so an API process never spends minutes of CPU on training. True: the API
+    # also starts a background build when a run is missing or stale (handy when
+    # running the API alone in development, and in tests).
+    model_refresh_in_api: bool = False
+    # Concurrency budget of one API process. FastAPI runs every sync endpoint and
+    # sync dependency on a thread pool of ``api_threads``; a request can hold a
+    # pooled DB connection *between* those hops (``current_user`` loads the user,
+    # then the endpoint runs on another thread). If threads > connections, all
+    # threads can end up waiting for a connection while every connection waits
+    # for a thread: a deadlock that load-testing 200 users found. So the pool
+    # (db_pool_size + db_max_overflow) is kept >= api_threads; ``init_runtime``
+    # enforces it. Postgres only (SQLite uses one connection per thread).
+    api_threads: int = 40
+    db_pool_size: int = 20
+    db_max_overflow: int = 30
+    db_pool_timeout: float = 10.0  # fail a request in 10 s rather than hang for 30
 
     # --- Business rules ---------------------------------------------------------
     default_performance_fee_pct: float = Field(5.0, ge=0, le=100)

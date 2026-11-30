@@ -27,7 +27,7 @@ from ..billing.providers import SESSION_PLACEHOLDER, PaymentProvider
 from ..config import Settings
 from .models import PendingSignup, User, new_id
 from .security import create_token, hash_password, verify_password
-from .tiers import get_tier
+from .tiers import get_tier, signup_tier
 
 Client = Literal["web", "ios"]
 TOKEN_ISSUE_WINDOW = timedelta(hours=2)  # how long a paid checkout can be redeemed for a login token
@@ -81,6 +81,7 @@ class AccountService:
     # -- signup / login ----------------------------------------------------
     def signup(self, *, email: str, password: str | None, display_name: str, tier: str,
                client: Client = "web", google_sub: str | None = None) -> dict:
+        tier = signup_tier(tier, self.settings)
         plan = get_tier(tier)
         if find_user_by_email(self.db, email):
             raise AccountError("An account with this email already exists", 409)
@@ -112,6 +113,7 @@ class AccountService:
         user = find_user_by_email(self.db, email)
         if user is None or not verify_password(password, user.password_hash):
             raise AccountError("Incorrect email or password", 401)
+        user.tier = signup_tier(user.tier, self.settings)  # Free users join the open beta
         return {"token": create_token(user.id), "user": user}
 
     def google_login_or_signup(self, *, email: str, google_sub: str, name: str, tier: str, client: Client) -> dict:
@@ -119,6 +121,7 @@ class AccountService:
         if user is not None:
             if user.google_sub is None:
                 user.google_sub = google_sub  # link Google to an existing email account
+            user.tier = signup_tier(user.tier, self.settings)
             return {"status": "active", "token": create_token(user.id), "user": user}
         return self.signup(email=email, password=None, display_name=name, tier=tier, client=client, google_sub=google_sub)
 

@@ -39,6 +39,15 @@ TIERS: dict[str, Tier] = {
         chat_messages_per_day=300, max_strategies=5, ml_signals=True, live_trading=False,
         features=["Everything in Free", "300 messages/day", "5 strategies", "ML signal models", "Deeper reasoning"],
     ),
+    # Open beta (FLAG_OPEN_BETA): every paper-trading feature for free, with
+    # Free's chat cap and model, because each chat message costs real API money
+    # while paper trading costs nothing. Hidden from the plan list otherwise.
+    "beta": Tier(
+        "beta", "Open beta", 0.0, "Every paper-trading feature, free during the beta",
+        chat_messages_per_day=30, max_strategies=5, ml_signals=True, live_trading=False,
+        features=["AI auto-traders for stocks and crypto", "5 practice plans", "Options research and paper trades",
+                  "30 chat messages/day", "Paper trading only"],
+    ),
     "elite": Tier(
         "elite", "Elite", 49.99, "Unlimited strategies and live trading",
         chat_messages_per_day=None, max_strategies=None, ml_signals=True, live_trading=True,
@@ -59,10 +68,16 @@ def model_for(tier_id: str, settings: Settings) -> tuple[str, str]:
     """(model, effort) for a tier's chat. Configured via LLM_MODEL_* / LLM_EFFORT_*."""
     return {
         "free": (settings.llm_model_free, settings.llm_effort_free),
+        "beta": (settings.llm_model_free, settings.llm_effort_free),
         "pro": (settings.llm_model_pro, settings.llm_effort_pro),
         "elite": (settings.llm_model_elite, settings.llm_effort_elite),
     }[tier_id]
 
 
-def tier_catalogue() -> list[dict]:
-    return [{**asdict(t), "is_paid": t.is_paid} for t in TIERS.values()]
+def tier_catalogue(open_beta: bool = False) -> list[dict]:
+    return [{**asdict(t), "is_paid": t.is_paid} for t in TIERS.values() if t.id != "beta" or open_beta]
+
+
+def signup_tier(requested: str, settings: Settings) -> str:
+    """During the open beta, a Free signup (or login) gets the beta plan instead."""
+    return "beta" if settings.flag_open_beta and requested == "free" else requested

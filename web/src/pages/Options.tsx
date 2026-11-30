@@ -46,10 +46,23 @@ export default function Options() {
 
 function HonestBanner() {
   return (
-    <div className="notice" style={{ fontSize: 14 }}>
-      Options here are for research and hands-on practice. There's no options auto-trader: in our tests no options strategy beat simply holding the market.{" "}
-      <a href="#research">See the details</a>.
-    </div>
+    <section className="card accent">
+      <div className="row spread" style={{ marginBottom: 8 }}>
+        <h2 style={{ margin: 0 }}>AI options auto-trader</h2>
+        <span className="badge">Coming soon</span>
+      </div>
+      <p className="muted" style={{ margin: "0 0 8px" }}>
+        It launches only when an options strategy clears all three bars, tested on data the model never saw:
+      </p>
+      <ol style={{ margin: "0 0 8px", paddingLeft: 20, fontSize: 14 }}>
+        <li>beats simply holding the market after trading costs,</li>
+        <li>does so on SPY, QQQ and IWM, not just one of them,</li>
+        <li>survives a crash like March 2020 without an outsized loss.</li>
+      </ol>
+      <p className="faint" style={{ margin: 0, fontSize: 13 }}>
+        Until then, use the scanner, outlook and paper trades below to learn how options are priced. <a href="#research">Why it isn't live yet</a>.
+      </p>
+    </section>
   );
 }
 

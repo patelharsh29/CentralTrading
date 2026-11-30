@@ -44,7 +44,7 @@ export default function AutoTraderCard({ assetClass, model, modelError, traders,
         <h2 style={{ margin: 0 }}>AI auto-trader</h2>
         {model && !gated && (
           <span className={`badge ${model.model_used === "ml_ensemble" ? "green" : ""}`}>
-            {model.model_used === "ml_ensemble" ? "Using: ML ensemble" : model.model_used === "factor_rules" ? "Using: proven factor rules — ML hasn't shown skill yet" : model.running ? "Model building…" : "Model not built yet"}
+            {modeLabel(model)}
           </span>
         )}
       </div>
@@ -103,6 +103,12 @@ function StartView({ assetClass, model, modelError, onStarted }: { assetClass: A
   return (
     <div className="stack">
       <p className="muted" style={{ margin: 0 }}>{EXPLAIN[assetClass]}</p>
+      {model?.model_used === "index" && (
+        <div className="notice" style={{ fontSize: 14 }}>
+          <strong>Index mode.</strong> {model.index_reason ?? `No model has beaten the market yet, so the auto-trader holds ${model.index_symbol}.`}{" "}
+          It switches back to picking {assetClass === "crypto" ? "coins" : "stocks"} automatically once a model proves itself out of sample.
+        </div>
+      )}
       {line && <p style={{ margin: 0, fontSize: 14 }}>{line}</p>}
       {model?.error && <div className="notice">The last model update failed: {model.error}</div>}
       {modelError && !(modelError instanceof ApiError && modelError.status === 403) ? <ErrorBox error={modelError} /> : null}
@@ -247,4 +253,13 @@ function RunningView({ trader, onChanged }: { trader: AutoTrader; onChanged: () 
       )}
     </div>
   );
+}
+
+function modeLabel(model: ModelPicks): string {
+  switch (model.model_used) {
+    case "ml_ensemble": return "Using: ML ensemble";
+    case "factor_rules": return "Using: proven factor rules — ML hasn't shown skill yet";
+    case "index": return `Holding ${model.index_symbol ?? "the index"} — no model has beaten it yet`;
+    default: return model.running ? "Model building…" : "Model not built yet";
+  }
 }

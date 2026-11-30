@@ -34,6 +34,11 @@ export default function AiPicks({ model, loading, onSelect, onShowAll }: Props) 
         </div>
         {picks.length > 0 && <button className="btn ghost small" onClick={onShowAll}>Show all ranked</button>}
       </div>
+      {model?.model_used === "index" && picks.length > 0 && (
+        <p className="faint" style={{ fontSize: 13, margin: "0 0 8px" }}>
+          For information only: these rankings haven't beaten the market out of sample, so the auto-trader isn't trading them.
+        </p>
+      )}
       {loading && !model && <Skeleton lines={6} />}
       {model && picks.length === 0 && <Empty>{model.running ? "The model is ranking the market now. This takes a few minutes." : model.message ?? "No picks yet."}</Empty>}
       {picks.length > 0 && (

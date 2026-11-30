@@ -148,6 +148,12 @@ private struct AutoTraderIntro: View {
             if let m = model {
                 if m.modelUsed == "ml_ensemble" {
                     Badge(text: "Using: ML ensemble", color: Theme.gain, background: Color(hex: 0x0D2A18))
+                } else if m.modelUsed == "index" {
+                    Badge(text: "Holding \(m.indexSymbol ?? "the index") — no model has beaten it yet",
+                          color: Theme.muted, background: Theme.surface2)
+                    Text((m.indexReason ?? "No model has beaten the market yet, so the auto-trader holds the index.")
+                         + " It switches back to picking \(unit)s once a model proves itself out of sample.")
+                        .font(.caption).foregroundStyle(Theme.text)
                 } else if m.modelUsed != nil {
                     Badge(text: "Using: proven factor rules — ML hasn't shown skill yet", color: Theme.muted, background: Theme.surface2)
                 }

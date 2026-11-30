@@ -98,9 +98,15 @@ def send_message(conversation_id: str, body: SendIn, user: User = Depends(curren
     except ChatLimitError as exc:
         raise HTTPException(429, str(exc)) from exc
     db.commit()  # persist the user's turn before streaming starts
+    user_id, conv_id = user.id, conv.id
+    # Give the DB connection back *now*: FastAPI would otherwise hold this
+    # request's session until the stream ends (tens of seconds for a long
+    # reply), and enough concurrent replies would empty the connection pool.
+    # stream_reply opens its own short session to save the answer.
+    db.close()
 
     def events():
-        for delta in svc.stream_reply(user.id, conv.id, messages, model, effort):
+        for delta in svc.stream_reply(user_id, conv_id, messages, model, effort):
             yield f"data: {json.dumps({'type': 'delta', 'text': delta})}\n\n"
         yield f"data: {json.dumps({'type': 'done'})}\n\n"
 

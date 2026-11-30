@@ -32,8 +32,21 @@ _ROUTERS = ("config", "auth", "billing", "admin", "chat", "trading", "brokers", 
 async def lifespan(_app: FastAPI):
     settings = get_settings()
     settings.validate_for_production()
+    init_runtime(settings)
     init_db()
     yield
+
+
+def init_runtime(settings) -> None:
+    """Size the sync-endpoint thread pool and check it against the DB pool (see Settings.api_threads)."""
+    import anyio.to_thread
+
+    if not settings.is_sqlite and settings.db_pool_size + settings.db_max_overflow < settings.api_threads:
+        raise RuntimeError(
+            f"DB pool ({settings.db_pool_size}+{settings.db_max_overflow}) is smaller than API_THREADS "
+            f"({settings.api_threads}): under load every thread could wait on a connection held by a request "
+            "that is itself waiting for a thread. Raise DB_POOL_SIZE/DB_MAX_OVERFLOW or lower API_THREADS.")
+    anyio.to_thread.current_default_thread_limiter().total_tokens = settings.api_threads
 
 
 def create_app() -> FastAPI:

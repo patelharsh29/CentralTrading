@@ -37,7 +37,8 @@ def get_engine() -> Engine:
     url = settings.database_url
     if url.startswith("postgresql://"):
         url = url.replace("postgresql://", "postgresql+psycopg://", 1)
-    kwargs: dict = {"pool_pre_ping": True}
+    kwargs: dict = {"pool_pre_ping": True, "pool_size": settings.db_pool_size,
+                    "max_overflow": settings.db_max_overflow, "pool_timeout": settings.db_pool_timeout}
     if settings.is_sqlite:
         db_path = url.removeprefix("sqlite:///")
         if db_path and db_path != ":memory:":

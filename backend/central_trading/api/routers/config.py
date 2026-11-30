@@ -32,12 +32,13 @@ def public_config(settings: Settings = Depends(settings_dep)) -> dict:
             "live_trading": settings.flag_live_trading,
             "google_auth": settings.google_auth_configured,
             "trading_kill_switch": settings.trading_kill_switch,
+            "open_beta": settings.flag_open_beta,
         },
         "providers": {
             "payments": settings.payment_provider,
             "banking": settings.banking_provider,
             "llm": settings.llm_provider,
         },
-        "tiers": tier_catalogue(),
+        "tiers": tier_catalogue(settings.flag_open_beta),
         "default_performance_fee_pct": settings.default_performance_fee_pct,
     }

@@ -41,8 +41,13 @@ struct OptionsView: View {
 
     private var banner: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text("Options here are for research and hands-on practice. There's no options auto-trader: in our tests no options strategy beat simply holding the market.")
-                .font(.subheadline).foregroundStyle(Theme.text)
+            HStack {
+                Text("AI options auto-trader").font(.headline).foregroundStyle(Theme.text)
+                Spacer()
+                Badge(text: "Coming soon", color: Theme.muted, background: Theme.surface2)
+            }
+            Text("It launches only when an options strategy, tested on data it never saw, (1) beats holding the market after costs, (2) does so on SPY, QQQ and IWM, and (3) survives a crash like March 2020. Until then, use the scanner and paper trades to learn.")
+                .font(.subheadline).foregroundStyle(Theme.muted)
             NavigationLink { OptionsResearchView() } label: {
                 Text("See the research").font(.subheadline.weight(.semibold)).foregroundStyle(Theme.redBright)
             }

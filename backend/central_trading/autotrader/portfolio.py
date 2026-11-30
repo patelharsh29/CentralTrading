@@ -270,7 +270,13 @@ def build_portfolio(picks: Iterable[Mapping], vols: Mapping[str, float | None], 
                      f"(you allowed {n_max}).")
 
     sig = [float(vols[str(p["symbol"])]) for p in chosen]
-    w = vol_target_weights(sig, target_vol, rho, settings.max_position_pct)
+    if len(chosen) == 1 and chosen[0].get("is_index"):
+        # Index mode (no model has shown skill): one diversified fund, so the
+        # per-holding cap (meant to stop one *stock* dominating) doesn't apply.
+        # Size it by the vol target alone, never above 100% (no leverage).
+        w = [min(1.0, target_vol / sig[0])]
+    else:
+        w = vol_target_weights(sig, target_vol, rho, settings.max_position_pct)
     targets = [Target(symbol=str(p["symbol"]), weight=wi, vol=si, rank=p.get("rank"), score=p.get("score"),
                       name=p.get("name"), drivers=list(p.get("drivers") or []))
                for p, wi, si in zip(chosen, w, sig, strict=True) if wi >= MIN_WEIGHT]

@@ -220,7 +220,8 @@ def simulate_autotrader(predictions: pd.DataFrame, panel: Mapping[str, pd.DataFr
             ranked = []
             for i, (sym, sc) in enumerate(zip(g["symbol"], g[score_col], strict=True), start=1):
                 ranked.append({"symbol": sym, "score": float(sc), "rank": i,
-                               "percentile": 100.0 if n == 1 else 100.0 * (n - i) / (n - 1)})
+                               "percentile": 100.0 if n == 1 else 100.0 * (n - i) / (n - 1),
+                               "is_index": model_used == "index"})
             cands = ranked[:n_cands]
             vols_d = {p["symbol"]: lazy.at(p["symbol"], d) for p in cands}
             reg = None

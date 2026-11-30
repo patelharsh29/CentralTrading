@@ -115,6 +115,8 @@ class UniverseCache:
     intraday: dict[tuple[str, str], tuple[float, list[Bar]]] = field(default_factory=dict)
     picks: dict[str, tuple[str, dict[str, dict]]] = field(default_factory=dict)  # class -> (run id, map)
     refreshing: set[tuple[str, str]] = field(default_factory=set)
+    # Single-flight for prices: symbol -> Event set when the in-flight fetch lands.
+    price_inflight: dict[str, threading.Event] = field(default_factory=dict)
     lock: threading.RLock = field(default_factory=threading.RLock)
     _scan_locks: dict[tuple[str, str], threading.Lock] = field(default_factory=dict)
 
@@ -136,6 +138,8 @@ class UniverseCache:
 
 
 _SHARED_CACHE = UniverseCache()
+# How long a thread waits for another thread's in-flight price fetch.
+PRICE_WAIT_SECONDS = 10.0
 # One synthetic provider for the process: it memoises each symbol's ~10-year
 # path, and regenerating 95 paths per request would dominate test time.
 _SYNTHETIC = SyntheticMarketData()
@@ -447,6 +451,45 @@ class UniverseService:
         missing = [s for s in syms if s not in out]
         if not missing:
             return out
+        # Single-flight: when the 5 s cache expires, every open live screen
+        # misses at the same moment. Without coordination each would send its
+        # own request for the same symbols (a "thundering herd": N users ->
+        # N identical Alpaca calls every few seconds, straight into the rate
+        # limit). Instead the first thread to miss a symbol owns its fetch;
+        # threads that miss it meanwhile wait for that fetch to land and read
+        # the cache. The owner fetches all its symbols in one batched request.
+        mine: list[str] = []
+        waits: dict[str, threading.Event] = {}
+        with self.cache.lock:
+            for s in missing:
+                ev = self.cache.price_inflight.get(s)
+                if ev is None:
+                    self.cache.price_inflight[s] = threading.Event()
+                    mine.append(s)
+                else:
+                    waits[s] = ev
+        try:
+            fresh = self._fetch_prices(mine) if mine else {}
+            self.cache.put_prices(fresh)  # before waking waiters, so they find it
+        finally:
+            with self.cache.lock:
+                for s in mine:
+                    ev = self.cache.price_inflight.pop(s, None)
+                    if ev is not None:
+                        ev.set()
+        out.update(fresh)
+        for s, ev in waits.items():
+            ev.wait(timeout=PRICE_WAIT_SECONDS)
+        if waits:
+            with self.cache.lock:
+                for s in waits:
+                    hit = self.cache.prices.get(s)
+                    if hit:  # just fetched by the owner (any failure simply leaves it missing)
+                        out[s] = hit[1]
+        return out
+
+    def _fetch_prices(self, missing: list[str]) -> dict[str, float]:
+        """One provider round-trip for ``missing`` (batched per asset class when possible)."""
         fresh: dict[str, float] = {}
         if self.data_client is not None:
             for cls in ASSET_CLASSES:
@@ -465,9 +508,7 @@ class UniverseService:
                     continue
                 if price > 0:
                     fresh[s] = price
-            self.cache.put_prices(fresh)
-        out.update({s: p for s, p in fresh.items() if s in missing})
-        return out
+        return {s: p for s, p in fresh.items() if s in missing}
 
     # =========================================================================
     # Charts

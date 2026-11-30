@@ -69,7 +69,7 @@ from datetime import date, datetime, timedelta, timezone
 
 import numpy as np
 import pandas as pd
-from sqlalchemy import select
+from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
 from ..accounts.models import User
@@ -194,16 +194,72 @@ def _universe(settings: Settings, universe=None):
 _REFRESH_LOCK = threading.Lock()
 _REFRESHING: dict[str, threading.Thread] = {}
 _LAST_ERROR: dict[str, str] = {}
+# One build at a time per market *within a process*: the worker's model thread
+# and its trading thread may both find a run stale; the second waits (or, when
+# it can't afford to, uses the previous run) instead of training twice.
+_BUILD_LOCKS: dict[str, threading.Lock] = {"stocks": threading.Lock(), "crypto": threading.Lock()}
+# Across processes (API vs worker) the state lives in the database, as a
+# ``ModelRun(kind="build_state")`` row per market. A "running" state older than
+# this is treated as abandoned (the builder crashed or was killed).
+BUILD_STALE_AFTER = timedelta(hours=3)
+
+
+def _set_build_state(asset_class: str, state: str, error: str | None = None) -> None:
+    """Record the build state where every process can see it (one row per market)."""
+    try:
+        with session_scope() as db:
+            db.execute(delete(ModelRun).where(ModelRun.asset_class == asset_class, ModelRun.kind == "build_state"))
+            db.add(ModelRun(asset_class=asset_class, kind="build_state",
+                            result={"state": state, "error": error, "at": datetime.now(timezone.utc).isoformat()}))
+    except Exception:  # status is advisory; never fail a build over it
+        log.warning("could not record %s build state %s", asset_class, state, exc_info=True)
+
+
+def _build_state(asset_class: str) -> dict | None:
+    try:
+        with session_scope() as db:
+            row = db.scalars(select(ModelRun).where(ModelRun.asset_class == asset_class,
+                                                    ModelRun.kind == "build_state")).first()
+            return dict(row.result or {}) if row else None
+    except Exception:
+        return None
+
+
+def _parse_ts(value) -> datetime:
+    try:
+        ts = datetime.fromisoformat(str(value))
+        return ts if ts.tzinfo else ts.replace(tzinfo=timezone.utc)
+    except (TypeError, ValueError):
+        return datetime.min.replace(tzinfo=timezone.utc)
+
+
+def choose_mode(ml_skill: bool, factor_skill: bool, have_benchmark: bool = True) -> str:
+    """Which method the auto-trader follows. Fixed in advance, never tuned on results.
+
+    1. The ML ensemble, if its out-of-sample record passes ``has_skill``.
+    2. Otherwise the factor rules, if *their* record passes.
+    3. Otherwise the benchmark itself (SPY / BTC): trading a ranking that has
+       not beaten the market is worse for the user than holding the market.
+       Picking whichever method merely *looked* best would be selection on
+       noise; requiring a significant record first is the honest default.
+    """
+    if ml_skill:
+        return "ml_ensemble"
+    if factor_skill:
+        return "factor_rules"
+    return "index" if have_benchmark else "factor_rules"
 
 
 class ModelService:
     """Build, store and serve the daily model run per asset class (see module docstring)."""
 
     def __init__(self, settings: Settings | None = None, *, universe=None,
-                 models: Sequence[str] | None = DEFAULT_MODELS) -> None:
+                 models: Sequence[str] | None = DEFAULT_MODELS, allow_index: bool = True) -> None:
         self.settings = settings or get_settings()
         self._universe = universe
         self.models = list(models) if models is not None else None
+        # False forces a ranking even without skill (tests of multi-name books).
+        self.allow_index = allow_index
 
     @property
     def universe(self):
@@ -260,29 +316,54 @@ class ModelService:
             except ValueError:
                 exposure = None
 
+        evaluation_skill = (evaluation if asset_class == "stocks" else wf)
+        mode = choose_mode(bool(evaluation_skill.get("skill")),
+                           bool((evaluation_skill.get("factor") or {}).get("skill")),
+                           self.allow_index and bench_df is not None and not bench_df.empty)
+        picks = dict(picks)
+        picks["ml_skill"] = bool(evaluation_skill.get("skill"))
+        picks["factor_skill"] = bool((evaluation_skill.get("factor") or {}).get("skill"))
+        if mode == "index":
+            picks["model_used"] = "index"
+            picks["index_symbol"] = bench_sym
+            picks["index_name"] = names.get(bench_sym) or bench_sym
+            picks["index_reason"] = ("Neither the machine-learning ranking nor the factor rules beat the "
+                                     f"average {'stock' if asset_class == 'stocks' else 'coin'} out of sample, "
+                                     f"so the auto-trader holds {bench_sym} until one of them does. "
+                                     "The rankings below are shown for information only.")
+        elif mode == "factor_rules" and picks.get("model_used") == "ml_ensemble":
+            picks["model_used"] = "factor_rules"
         used = picks.get("model_used") or "factor_rules"
-        col = {"ml_ensemble": "score", "factor_rules": "factor"}
+        col = {"ml_ensemble": "score", "factor_rules": "factor", "index": "index"}
+        if used == "index" and predictions is not None and len(predictions):
+            # The index backtest holds the benchmark on the same rebalance dates.
+            dates = pd.Index(predictions["date"]).unique()
+            predictions = pd.concat([predictions, pd.DataFrame({"date": dates, "symbol": bench_sym, "index": 1.0})],
+                                    ignore_index=True)
+            backtest_panel = {**backtest_panel, bench_sym: bench_df}
         bench_close = bench_df["close"] if bench_df is not None and not bench_df.empty else None
         bt_settings = AutoTraderSettings(allocation=BACKTEST_CAPITAL)
         vol_fn = vol_fn_for(asset_class, self.settings.vol_model)
 
         def run(method: str) -> dict:
-            return simulate_autotrader(predictions, backtest_panel, asset_class, score_col=col[method],
+            preds = predictions
+            if method == "index" and preds is not None:
+                preds = preds[preds["symbol"] == bench_sym]
+            return simulate_autotrader(preds, backtest_panel, asset_class, score_col=col[method],
                                        settings=bt_settings, benchmark=bench_close, benchmark_name=bench_sym,
                                        exposure=exposure, vol_fn=vol_fn, capital=BACKTEST_CAPITAL,
                                        model_used=method)
 
         backtest = run(used)
-        other = "factor_rules" if used == "ml_ensemble" else "ml_ensemble"
-        # The ML scores exist even when they lack skill; showing what trading
-        # them *would* have done is the honest answer to "why not use ML?".
+        # The other methods' scores exist even when they lack skill; showing what
+        # trading them *would* have done is the honest answer to "why not use ML?".
         comparison = {used: backtest.get("metrics", {})}
-        if predictions is not None and len(predictions) and col[other] in predictions:
-            comparison[other] = run(other).get("metrics", {})
+        for other in ("ml_ensemble", "factor_rules"):
+            if other != used and predictions is not None and len(predictions) and col[other] in predictions:
+                comparison[other] = run(other).get("metrics", {})
         backtest["comparison"] = comparison
         backtest["universe_size"] = len(backtest_panel)
         backtest["as_of"] = picks.get("as_of") or now.isoformat()
-        picks = dict(picks)
         picks["generated_at"] = now.isoformat()
         picks["benchmark"] = bench_sym
         picks["vol_model"] = self.settings.vol_model
@@ -293,12 +374,18 @@ class ModelService:
 
     def refresh(self, asset_class: str, now: datetime | None = None) -> ModelRun:
         """Build and store a new picks + backtest run (blocking: minutes on a full universe)."""
-        picks, backtest = self.build(asset_class, now)
+        _set_build_state(asset_class, "running")
+        try:
+            picks, backtest = self.build(asset_class, now)
+        except Exception as exc:
+            _set_build_state(asset_class, "error", str(exc) or type(exc).__name__)
+            raise
         with session_scope() as db:
             run = ModelRun(asset_class=asset_class, kind="picks", result=picks)
             db.add(run)
             db.add(ModelRun(asset_class=asset_class, kind="backtest", result=backtest))
             db.flush()
+        _set_build_state(asset_class, "done")
         _LAST_ERROR.pop(asset_class, None)
         log.info("stored %s model run %s (%s, %d picks)", asset_class, run.id, picks.get("model_used"),
                  len(picks.get("picks") or []))
@@ -307,13 +394,23 @@ class ModelService:
     # -- background refresh ---------------------------------------------------
     @staticmethod
     def is_running(asset_class: str) -> bool:
+        """True while a build runs here *or* in another process (e.g. the worker)."""
         with _REFRESH_LOCK:
             t = _REFRESHING.get(asset_class)
-            return t is not None and t.is_alive()
+            if t is not None and t.is_alive():
+                return True
+        if _BUILD_LOCKS[asset_class].locked():
+            return True
+        state = _build_state(asset_class)
+        return bool(state and state.get("state") == "running"
+                    and datetime.now(timezone.utc) - _parse_ts(state.get("at")) < BUILD_STALE_AFTER)
 
     @staticmethod
     def last_error(asset_class: str) -> str | None:
-        return _LAST_ERROR.get(asset_class)
+        if asset_class in _LAST_ERROR:
+            return _LAST_ERROR[asset_class]
+        state = _build_state(asset_class)
+        return state.get("error") if state and state.get("state") == "error" else None
 
     def refresh_in_background(self, asset_class: str) -> bool:
         """Start a refresh thread unless one is running. Returns True if one is now running."""
@@ -325,7 +422,8 @@ class ModelService:
 
             def work() -> None:
                 try:
-                    self.refresh(asset_class)
+                    with _BUILD_LOCKS[asset_class]:  # never two builds of one market in a process
+                        self.refresh(asset_class)
                 except Exception as exc:  # logged + surfaced via last_error; never crash the API
                     log.exception("model refresh failed for %s", asset_class)
                     _LAST_ERROR[asset_class] = str(exc) or type(exc).__name__
@@ -365,31 +463,43 @@ class ModelService:
         """Newest picks run (possibly stale); starts a background refresh when it is missing or old."""
         _check_class(asset_class)
         run = self.latest_run(asset_class, "picks", db)
-        if refresh_if_stale and self.is_stale(run, now):
+        if refresh_if_stale and self.settings.model_refresh_in_api and self.is_stale(run, now):
             self.refresh_in_background(asset_class)
         return run
 
-    def ensure_fresh(self, asset_class: str, now: datetime | None = None) -> ModelRun | None:
-        """Worker path: refresh synchronously when stale (a worker can afford minutes; an API call can't)."""
+    def ensure_fresh(self, asset_class: str, now: datetime | None = None, *, block: bool = True) -> ModelRun | None:
+        """Worker path: refresh synchronously when stale (a worker can afford minutes; an API call can't).
+
+        Double-checked: staleness is re-read after taking the market's build
+        lock, so a caller that waited for another thread's build doesn't build
+        again. ``block=False`` (the trading loop) returns the previous run
+        instead of waiting minutes when another thread is already building.
+        """
         run = self.latest_run(asset_class)
         if not self.is_stale(run, now):
             return run
-        if self.is_running(asset_class):
-            self.wait(asset_class)
-            return self.latest_run(asset_class)
-        try:
-            return self.refresh(asset_class, now)
-        except Exception as exc:
-            log.exception("model refresh failed for %s; using the previous run", asset_class)
-            _LAST_ERROR[asset_class] = str(exc) or type(exc).__name__
+        lock = _BUILD_LOCKS[asset_class]
+        if not lock.acquire(blocking=block or run is None):
             return run
+        try:
+            run = self.latest_run(asset_class)
+            if not self.is_stale(run, now):
+                return run  # someone else built it while we waited
+            try:
+                return self.refresh(asset_class, now)
+            except Exception as exc:
+                log.exception("model refresh failed for %s; using the previous run", asset_class)
+                _LAST_ERROR[asset_class] = str(exc) or type(exc).__name__
+                return run
+        finally:
+            lock.release()
 
     def status(self, asset_class: str, kind: str = "picks", *, db: Session | None = None) -> dict:
         """The API payload: the stored result plus run metadata (refreshing in the background if stale)."""
         _check_class(asset_class)
         run = self.latest_run(asset_class, kind, db)
         stale = self.is_stale(run)
-        if stale:
+        if stale and self.settings.model_refresh_in_api:
             self.refresh_in_background(asset_class)
         meta = {"asset_class": asset_class, "running": self.is_running(asset_class), "stale": stale,
                 "run_id": run.id if run else None,
@@ -399,8 +509,8 @@ class ModelService:
             empty = ({"as_of": None, "model_used": None, "skill": False, "universe_size": 0, "models": [],
                       "track_record": {}, "picks": []} if kind == "picks"
                      else {"as_of": None, "curve": [], "metrics": {}, "benchmark_metrics": {}, "notes": []})
-            return {**empty, **meta, "message": "The model is being built for the first time; this takes a few "
-                                               "minutes. Check back shortly."}
+            return {**empty, **meta, "message": "The model is being built for the first time by the background "
+                                               "worker; this takes a few minutes. Check back shortly."}
         return {**(run.result or {}), **meta}
 
 
@@ -591,6 +701,12 @@ class AutoTraderService:
                                                "The auto-trader will invest at its next check."}
         result = run.result or {}
         picks = [p for p in result.get("picks") or [] if isinstance(p, Mapping) and p.get("symbol")]
+        if result.get("model_used") == "index":
+            # No model has shown skill: hold the benchmark instead of trading
+            # rankings that haven't beaten it (see ModelService.choose_mode).
+            bench = result.get("index_symbol") or BENCHMARK[asset_class]
+            picks = [{"symbol": bench, "name": result.get("index_name") or bench, "rank": 1, "percentile": 100.0,
+                      "score": None, "is_index": True, "drivers": []}]
         excluded = set(settings.exclude)
         cands = [p for p in sorted(picks, key=lambda p: p.get("rank") or 10**9)
                  if p["symbol"] not in excluded and (p.get("percentile") is None
@@ -618,12 +734,15 @@ class AutoTraderService:
         prepared = self._prepare(trader.asset_class, settings, holdings_qty(trader.holdings), now)
         return self._execute(trader, prepared, now)
 
-    def _limits(self, settings: AutoTraderSettings, budget: float, equity: float) -> RiskLimits:
+    def _limits(self, settings: AutoTraderSettings, budget: float, equity: float,
+                max_weight: float | None = None) -> RiskLimits:
         tier = get_tier(self.user.tier)
-        # The plan already caps each holding at max_position_pct of the *budget*;
-        # the risk layer re-checks against the whole account with 2 points of
-        # slack for price moves between planning and filling.
-        cap = min(1.0, settings.max_position_pct * budget / max(equity, 1e-9) + 0.02)
+        # The plan already caps each holding at max_position_pct of the *budget*
+        # (or, in index mode, holds one fund at up to 100%: ``max_weight``); the
+        # risk layer re-checks against the whole account with 2 points of slack
+        # for price moves between planning and filling.
+        per_holding = max(settings.max_position_pct, max_weight or 0.0)
+        cap = min(1.0, per_holding * budget / max(equity, 1e-9) + 0.02)
         return RiskLimits(
             max_position_pct=cap, allow_short=False, crypto_enabled=self.settings.flag_crypto_trading,
             live_trading_allowed=self.settings.flag_live_trading and (tier.live_trading or self.user.is_master),
@@ -697,13 +816,18 @@ class AutoTraderService:
             side = "buy" if diff > 0 else "sell"
             orders.append(OrderRequest(s, qty, side))
             rank = ranks.get(s)
-            why[(s, side)] = (f"auto-trader: {'new' if have <= 0 else 'add to'} #{rank} pick" if side == "buy"
-                              else f"auto-trader: trim #{rank} pick to its target weight")
+            if prepared["model"].get("model_used") == "index":
+                why[(s, side)] = (f"auto-trader: hold {s} (index mode: no model has beaten it yet)" if side == "buy"
+                                  else f"auto-trader: resize {s} to the risk target")
+            else:
+                why[(s, side)] = (f"auto-trader: {'new' if have <= 0 else 'add to'} #{rank} pick" if side == "buy"
+                                  else f"auto-trader: trim #{rank} pick to its target weight")
 
         records: list[OrderRecord] = []
         if orders:
             orders.sort(key=lambda o: o.side != "sell")  # sells first: they free cash for the buys
-            limits = self._limits(settings, budget, account.equity)
+            plan_max = max((t.weight for t in prepared["plan"].targets), default=0.0)
+            limits = self._limits(settings, budget, account.equity, max_weight=plan_max)
             decisions = check_orders(orders, account, positions, prices, limits, broker_is_paper=broker.is_paper,
                                      day_pnl_pct=self._day_pnl_pct(account.equity, now))
             for d in decisions:
@@ -909,7 +1033,9 @@ def run_due_autotraders(now: datetime | None = None, settings: Settings | None =
         due = [(t.id, t.asset_class) for t in db.scalars(select(AutoTrader).where(AutoTrader.status == "active"))
                if _market_open(t.asset_class, now) and is_due(t, now)]
     for cls in sorted({c for _, c in due}):
-        models.ensure_fresh(cls, now)
+        # Normally the worker's model thread keeps runs fresh; don't wait for it
+        # here (practice plans run after this) unless there is no run at all.
+        models.ensure_fresh(cls, now, block=False)
     done = 0
     for trader_id, _ in due:
         try:

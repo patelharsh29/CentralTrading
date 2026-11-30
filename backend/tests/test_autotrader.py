@@ -288,13 +288,13 @@ def _small_settings(**kw):
 
 @pytest.fixture(scope="module")
 def stock_run():
-    ms = ModelService(_small_settings(), models=["ridge"])
+    ms = ModelService(_small_settings(), models=["ridge"], allow_index=False)
     return ms.refresh("stocks")
 
 
 @pytest.fixture(scope="module")
 def crypto_run():
-    ms = ModelService(_small_settings(model_history_years=3), models=["ridge"])
+    ms = ModelService(_small_settings(model_history_years=3), models=["ridge"], allow_index=False)
     return ms.refresh("crypto")
 
 
@@ -346,7 +346,12 @@ def test_model_status_and_staleness(stock_run, monkeypatch):
     assert s["run_id"] == stock_run.id and not s["stale"] and started == []
     later = datetime.now(UTC) + timedelta(days=2)
     assert ModelService.is_stale(stock_run, later)
+    # Production default: the API never builds models; the worker does.
     assert ms.latest("stocks", now=later).id == stock_run.id
+    assert started == []
+    # Dev/tests opt-in: a stale run starts a background build from the API.
+    api_builds = ModelService(_small_settings(model_refresh_in_api=True))
+    assert api_builds.latest("stocks", now=later).id == stock_run.id
     assert started == ["stocks"]
 
 
@@ -397,7 +402,7 @@ def _user(db, tier="pro", master=False) -> User:
 
 
 def _svc(db, user, **kw):
-    return AutoTraderService(db, get_settings(), user, models=ModelService(get_settings(), models=["ridge"]), **kw)
+    return AutoTraderService(db, get_settings(), user, models=ModelService(get_settings(), models=["ridge"], allow_index=False), **kw)
 
 
 def _paper(db, user) -> PaperAccount:
@@ -497,7 +502,7 @@ def test_kill_switch_rejects_and_records(stock_run, monkeypatch):
     with session_scope() as db:
         user = _user(db)
         settings = get_settings().model_copy(update={"trading_kill_switch": True})
-        svc = AutoTraderService(db, settings, user, models=ModelService(settings))
+        svc = AutoTraderService(db, settings, user, models=ModelService(settings, allow_index=False))
         out = svc.start("stocks", AutoTraderSettings(allocation=5_000, max_positions=3))
         assert out["orders"] and all(o.status == "rejected" for o in out["orders"])
         assert all("kill switch" in o.reason for o in out["orders"])
@@ -611,7 +616,7 @@ def test_is_due_rules():
 
 
 def test_run_due_autotraders(stock_run, monkeypatch):
-    monkeypatch.setattr(ModelService, "ensure_fresh", lambda self, cls, now=None: None)
+    monkeypatch.setattr(ModelService, "ensure_fresh", lambda self, cls, now=None, **kw: None)
     with session_scope() as db:
         # Pause everyone else's traders so the count below is ours alone.
         for t in db.scalars(select(AutoTrader).where(AutoTrader.status == "active")):
