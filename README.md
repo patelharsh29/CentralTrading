@@ -59,7 +59,7 @@ Requirements: Python 3.12, Node 20+, CMake 3.20+ with a C++20 compiler.
 Xcode 16+ is needed for iOS. Docker is optional.
 
 ```bash
-git clone https://github.com/patelharsh29/Sentio.git && cd Sentio
+git clone https://github.com/patelharsh29/CentralTrading.git && cd CentralTrading
 cp .env.example .env     # every key is optional: missing providers fall back to offline mocks
 make setup               # Python venv + backend deps, web deps, C++ engine build
 make api                 # API   -> http://localhost:8000   (OpenAPI docs at /docs)

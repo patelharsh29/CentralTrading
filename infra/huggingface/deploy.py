@@ -47,7 +47,7 @@ pinned: false
 short_description: Paper-trading platform with ML auto-traders and research
 ---
 
-Paper-trading beta of [Central Trading](https://github.com/patelharsh29/Sentio): AI auto-traders for stocks and
+Paper-trading beta of [Central Trading](https://github.com/patelharsh29/CentralTrading): AI auto-traders for stocks and
 crypto, plain-English practice strategies, live portfolio, options research. **Paper money only.**
 """
 
