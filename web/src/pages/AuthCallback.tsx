@@ -10,7 +10,7 @@ export default function AuthCallback() {
   useEffect(() => {
     const token = new URLSearchParams(window.location.hash.slice(1)).get("token");
     window.history.replaceState(null, "", window.location.pathname);
-    if (token) signIn(token).then(() => navigate("/app/chat"));
+    if (token) signIn(token).then(() => navigate("/app/portfolio"));
     else navigate("/login");
   }, [signIn, navigate]);
   return <div className="public muted">Signing you in…</div>;

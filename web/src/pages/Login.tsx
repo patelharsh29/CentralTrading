@@ -20,7 +20,7 @@ export default function Login() {
     try {
       const r = await api.post<AuthResult>("/auth/login", { email, password });
       await signIn(r.token!, r.user);
-      navigate("/app/chat");
+      navigate("/app/portfolio");
     } catch (err) {
       setError((err as Error).message);
     } finally {

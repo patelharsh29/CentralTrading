@@ -31,7 +31,8 @@ export default function LineChart({ labels, series, height = 280, format = (v) =
   const x = (i: number) => pad.left + (i / (n - 1)) * (width - pad.left - pad.right);
   const y = (v: number) => pad.top + (1 - (v - min) / (max - min)) * (height - pad.top - pad.bottom);
   const ticks = Array.from({ length: 5 }, (_, i) => min + ((max - min) * i) / 4);
-  const xTicks = [0, Math.floor(n / 3), Math.floor((2 * n) / 3), n - 1];
+  // De-duplicated: with only a few points (a fresh LIVE chart) the indices collide.
+  const xTicks = [...new Set([0, Math.floor(n / 3), Math.floor((2 * n) / 3), n - 1])].filter((i) => i >= 0);
 
   const onMove = (e: React.MouseEvent<SVGSVGElement>) => {
     const rect = e.currentTarget.getBoundingClientRect();

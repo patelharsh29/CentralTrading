@@ -30,7 +30,7 @@ export default function Signup() {
         return;
       }
       await signIn(r.token!, r.user);
-      navigate("/app/chat");
+      navigate("/app/portfolio");
     } catch (err) {
       setError((err as Error).message);
       setBusy(false);

@@ -78,7 +78,32 @@ export const api = {
     }
   },
 
-  googleStartUrl: (tier: string) => `${BASE}/api/auth/google/start?tier=${tier}&client=web`,
+  /** GET a Server-Sent Events stream (e.g. /portfolio/stream), calling onEvent per JSON frame until it ends or `signal` aborts. */
+  async sse<E,>(path: string, onEvent: (event: E) => void, signal: AbortSignal): Promise<void> {
+    const res = await fetch(`${BASE}/api${path}`, { headers: { ...headers(false), Accept: "text/event-stream" }, signal });
+    if (!res.ok || !res.body) await parse(res);
+    const reader = res.body!.getReader();
+    const decoder = new TextDecoder();
+    let buffer = "";
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true });
+      let boundary;
+      while ((boundary = buffer.indexOf("\n\n")) >= 0) {
+        const frame = buffer.slice(0, boundary);
+        buffer = buffer.slice(boundary + 2);
+        if (!frame.startsWith("data: ")) continue;
+        try {
+          onEvent(JSON.parse(frame.slice(6)) as E);
+        } catch {
+          /* skip a malformed frame rather than dropping the stream */
+        }
+      }
+    }
+  },
+
+  googleStartUrl:(tier: string) => `${BASE}/api/auth/google/start?tier=${tier}&client=web`,
 };
 
 export const fmt = {
