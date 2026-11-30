@@ -68,3 +68,47 @@ python -m central_trading.ingestion.history download      # ~10 min, prices + me
 python -m central_trading.ingestion.history sec           # needs SEC_CONTACT_EMAIL in .env
 python -m central_trading.ml.research.long_history --models lightgbm ridge [--fundamentals]
 ```
+
+## Result: adding SEC fundamentals
+
+I fetched point-in-time fundamentals for 709 of 1,209 one-time members (a
+company must still have a ticker-to-CIK mapping at the SEC). The settings
+were unchanged and the lockbox stayed closed.
+
+| Period | Price only: IC (t) | Price + fundamentals: IC (t) |
+|---|---|---|
+| 1997–2025 | 0.0145 (1.63) | 0.0164 (1.91) |
+| 1997–2007 (no XBRL yet) | 0.028 (1.95) | 0.028 (1.95) |
+| 2008–2015 | 0.008 (0.50) | −0.002 (−0.11) |
+| 2016–2025 | 0.001 (0.05) | 0.007 (0.42) |
+
+Each factor alone, June 2010 – Nov 2025 (185 months, rows where the value
+exists):
+
+| Factor | IC | t | Published sign |
+|---|---|---|---|
+| Book-to-market (Fama & French 1992) | −0.013 | −1.05 | + |
+| Gross profitability (Novy-Marx 2013) | +0.010 | +1.08 | + |
+| Asset growth (Cooper, Gulen & Schill 2008) | +0.001 | +0.10 | − |
+| Accruals (Sloan 1996) | −0.001 | −0.08 | − |
+| Earnings yield (Basu 1977) | +0.005 | +0.46 | + |
+
+**Verdict: not significant.** Fundamentals add a little, but nothing clears
+t ≥ 3. Value even ran backwards: value's widely discussed "lost decade" in
+US large caps after 2010. The stock auto-trader correctly stays in index
+mode.
+
+**What this tells us.**
+
+* **The universe is very efficient.** A one-month cross-sectional bet
+  within S&P 500 stocks after 2010 is about the most efficient corner of
+  any market. Every free, well-known signal is already priced in.
+* **The models are not the bottleneck.** Same answer with 5 years or 30,
+  with tuning or without, with price features or fundamentals.
+* **Where edges plausibly remain:**
+  * less efficient markets: crypto, where this project's model *does* pass
+    the skill test, and small caps, where costs are higher and free data
+    is worse;
+  * information that is not free and widely used;
+  * longer holding periods, where value and profitability act as risk
+    premia rather than predictions.
