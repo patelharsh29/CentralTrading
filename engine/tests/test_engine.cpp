@@ -245,6 +245,100 @@ void test_missing_prediction_does_not_dilute_other_rules() {
     CHECK_NEAR(a.targets[0].units, b.targets[0].units, 1e-9);  // NaN predictions don't vote
 }
 
+ct::Config hold_sizing_config() {
+    // `hold` always forecasts +10, so the target is exactly one "average
+    // position"; buffer 0 makes the final holding equal that target. With
+    // one instrument (IDM 1) the weight is vol_target / annual sizing vol.
+    ct::Config c = trend_config();
+    c.rules = ct::parse_rules("hold");
+    c.buffer = 0.0;
+    c.max_position_weight = 5.0;
+    c.max_leverage = 5.0;
+    c.vol_target = 0.15;
+    return c;
+}
+
+void test_vol_forecast_overrides_ewma_for_sizing() {
+    auto bars = series(std::vector<double>(300, 0.0005), 0.01);
+    const auto ewma = ct::run_backtest(bars, {"V"}, hold_sizing_config());
+    for (auto& b : bars) b.vol = 0.40;  // forecast: 40% a year
+    const auto har = ct::run_backtest(bars, {"V"}, hold_sizing_config());
+    CHECK_NEAR(har.targets[0].weight, 0.15 / 0.40, 1e-9);
+    CHECK_NEAR(har.targets[0].daily_vol, 0.40 / std::sqrt(252.0), 1e-12);
+    // The EWMA run sizes off realised vol (~0.6% a day here), not 40%/yr.
+    CHECK(std::fabs(ewma.targets[0].weight - har.targets[0].weight) > 0.05);
+
+    // Twice the forecast vol -> half the position.
+    for (auto& b : bars) b.vol = 0.80;
+    const auto doubled = ct::run_backtest(bars, {"V"}, hold_sizing_config());
+    CHECK_NEAR(doubled.targets[0].weight, 0.5 * har.targets[0].weight, 1e-9);
+
+    // periods_per_year de-annualises the forecast (crypto: 365).
+    ct::Config crypto = hold_sizing_config();
+    crypto.periods_per_year = 365.0;
+    for (auto& b : bars) b.vol = 0.40;
+    const auto c365 = ct::run_backtest(bars, {"V"}, crypto);
+    CHECK_NEAR(c365.targets[0].daily_vol, 0.40 / std::sqrt(365.0), 1e-12);
+    CHECK_NEAR(c365.targets[0].weight, 0.15 / 0.40, 1e-9);
+}
+
+void test_vol_forecast_is_floored_and_nan_falls_back() {
+    auto bars = series(std::vector<double>(300, 0.0005), 0.01);
+    const auto ewma = ct::run_backtest(bars, {"V"}, hold_sizing_config());
+
+    // NaN forecasts (e.g. before HAR has enough history) = plain EWMA sizing.
+    auto partial = bars;
+    for (std::size_t i = 0; i < partial.size(); ++i) partial[i].vol = i < 150 ? 0.30 : std::nan("");
+    const auto mixed = ct::run_backtest(partial, {"V"}, hold_sizing_config());
+    CHECK_NEAR(mixed.targets[0].daily_vol, ewma.targets[0].daily_vol, 1e-12);
+
+    // A zero forecast is "no forecast", not an infinite position.
+    for (auto& b : partial) b.vol = 0.0;
+    const auto zero = ct::run_backtest(partial, {"V"}, hold_sizing_config());
+    CHECK_NEAR(zero.targets[0].daily_vol, ewma.targets[0].daily_vol, 1e-12);
+
+    // A tiny forecast is floored at vol_floor, like the EWMA estimate.
+    for (auto& b : partial) b.vol = 0.001;
+    ct::Config c = hold_sizing_config();
+    c.vol_floor = 0.005;
+    const auto floored = ct::run_backtest(partial, {"V"}, c);
+    CHECK_NEAR(floored.targets[0].daily_vol, 0.005, 1e-12);
+}
+
+void test_vol_forecast_does_not_change_rule_forecasts() {
+    // Sizing only: the trend rule's forecast must be identical with or
+    // without an external vol column (rules keep normalising by EWMA vol).
+    auto bars = series(std::vector<double>(400, 0.0015), 0.008);
+    ct::Config c = trend_config();
+    c.buffer = 0.0;
+    c.max_position_weight = 5.0;  // keep the caps from binding so sizes can differ
+    c.max_leverage = 5.0;
+    const auto a = ct::run_backtest(bars, {"T"}, c);
+    for (auto& b : bars) b.vol = 0.25;
+    const auto b = ct::run_backtest(bars, {"T"}, c);
+    CHECK_NEAR(a.targets[0].forecast, b.targets[0].forecast, 1e-12);
+    CHECK(std::fabs(a.targets[0].units - b.targets[0].units) > 1e-6);  // ...but sizes differ
+}
+
+void test_csv_vol_column() {
+    std::istringstream csv(
+        "ts,symbol,open,high,low,close,volume,signal,vol\n"
+        "0,AAA,10,11,9,10,1000,,0.35\n"
+        "86400,AAA,10,11,9,10.5,1000,0.1,\n");
+    const auto set = ct::read_bars_csv(csv);
+    CHECK(set.bars.size() == 2);
+    CHECK_NEAR(set.bars[0].vol, 0.35, 1e-12);
+    CHECK(std::isnan(set.bars[1].vol));  // empty field = no forecast
+    std::istringstream bad("ts,symbol,open,high,low,close,volume,vol\n0,AAA,10,11,9,10,1000,-0.2\n");
+    bool threw = false;
+    try {
+        ct::read_bars_csv(bad);
+    } catch (const std::runtime_error&) {
+        threw = true;
+    }
+    CHECK(threw);
+}
+
 }  // namespace
 
 int main() {
@@ -261,6 +355,10 @@ int main() {
     test_kill_switch_pauses_then_resumes();
     test_relative_stats();
     test_missing_prediction_does_not_dilute_other_rules();
+    test_vol_forecast_overrides_ewma_for_sizing();
+    test_vol_forecast_is_floored_and_nan_falls_back();
+    test_vol_forecast_does_not_change_rule_forecasts();
+    test_csv_vol_column();
     if (g_failures) {
         std::fprintf(stderr, "%d check(s) failed\n", g_failures);
         return 1;

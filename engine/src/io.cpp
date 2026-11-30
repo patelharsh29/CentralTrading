@@ -84,6 +84,11 @@ BarSet read_bars_csv(std::istream& in) {
         b.volume = to_double(f[col["volume"]], "volume", line_no);
         if (col.count("sentiment") && !f[col["sentiment"]].empty()) b.sentiment = to_double(f[col["sentiment"]], "sentiment", line_no);
         if (col.count("signal") && !f[col["signal"]].empty()) b.signal = to_double(f[col["signal"]], "signal", line_no);
+        // Optional annualised volatility forecast for sizing; empty = none (EWMA is used).
+        if (col.count("vol") && !f[col["vol"]].empty()) {
+            b.vol = to_double(f[col["vol"]], "vol", line_no);
+            if (b.vol < 0) throw std::runtime_error("line " + std::to_string(line_no) + ": negative vol forecast");
+        }
         if (b.low <= 0 || b.high < b.low || b.open <= 0 || b.close <= 0)
             throw std::runtime_error("line " + std::to_string(line_no) + ": invalid OHLC prices");
         out.bars.push_back(b);

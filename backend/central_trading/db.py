@@ -42,7 +42,9 @@ def get_engine() -> Engine:
         db_path = url.removeprefix("sqlite:///")
         if db_path and db_path != ":memory:":
             Path(db_path).parent.mkdir(parents=True, exist_ok=True)
-        kwargs = {"connect_args": {"check_same_thread": False}}
+        # timeout: wait up to 30 s for the single SQLite writer instead of failing
+        # at once when a background job (model refresh, worker) is writing.
+        kwargs = {"connect_args": {"check_same_thread": False, "timeout": 30}}
     engine = create_engine(url, **kwargs)
     if settings.is_sqlite:
 

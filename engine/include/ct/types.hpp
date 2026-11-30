@@ -21,6 +21,17 @@ struct Bar {
     // the `external` rule is then left out of the forecast blend entirely,
     // rather than voting zero and diluting every other rule.
     double signal = std::numeric_limits<double>::quiet_NaN();
+    // Optional annualised volatility *forecast* for this instrument, made
+    // with data up to this bar's close (e.g. HAR-RV, Corsi 2009, computed in
+    // Python). When finite and positive it replaces the engine's own EWMA
+    // estimate for position sizing only; NaN = use the EWMA estimate.
+    //
+    // Why sizing only: Carver-style rules (ewmac, breakout, ...) normalise
+    // price moves by recent *realised* volatility, and their forecast
+    // scalars were calibrated on that. Sizing is where a better forecast of
+    // *future* volatility pays: the position should match the risk the
+    // instrument will have while it is held, not the risk it just had.
+    double vol = std::numeric_limits<double>::quiet_NaN();
 };
 
 // One forecasting rule and its parameters, e.g. "ewmac:16:64@0.5".
@@ -67,6 +78,7 @@ struct Config {
     int vol_span = 25;           // EWMA span for daily return volatility
     int min_vol_obs = 20;        // returns needed before trading an instrument
     double vol_floor = 0.003;    // minimum daily vol; avoids huge positions in quiet markets
+                                 // (also floors an external per-bar `vol` forecast)
 
     double risk_free = 0.0;  // annual, for Sharpe/Sortino
 };

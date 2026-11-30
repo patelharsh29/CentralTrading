@@ -92,6 +92,32 @@ class TradingService:
             for symbol, series in signals.items():
                 # NaN stays NaN: no trusted prediction -> the engine gives it no vote.
                 frames[symbol]["signal"] = series.reindex(frames[symbol].index)
+        if self.settings.vol_model == "har":
+            # Size positions with a HAR-RV volatility forecast (Corsi 2009) instead
+            # of the engine's EWMA: it forecasts next month's vol, the period the
+            # position is held, rather than extrapolating the last few weeks.
+            # HAR needs ~2 years of history before its first fit, more than the
+            # backtest warm-up (and far more than a live rebalance loads), so the
+            # model is run on a longer history and then aligned to these bars.
+            # Every forecast still uses only data up to its own bar.
+            from ..ingestion.storage import bars_to_frame
+            from ..risk.vol_sizing import HISTORY_DAYS, har_vol_series
+
+            # Same annualisation the engine de-annualises with (365 only for crypto-only books).
+            periods_per_year = engine_config(spec).periods_per_year
+            ingestion = getattr(self.signals, "ingestion", None)
+            for symbol, frame in frames.items():
+                history = frame
+                if ingestion is not None:
+                    try:
+                        longer = bars_to_frame(ingestion.get_bars(symbol, start - timedelta(days=HISTORY_DAYS), end))
+                        if len(longer) > len(frame):
+                            history = longer
+                    except Exception as exc:  # more history is an enhancement; EWMA covers the gap
+                        log.warning("vol-model history unavailable for %s: %s", symbol, exc)
+                vol = har_vol_series(history, periods_per_year=periods_per_year)
+                # NaN (no forecast yet) -> the engine falls back to its EWMA estimate.
+                frame["vol"] = vol.reindex(frame.index)
         return frames
 
     # -- backtests -------------------------------------------------------------

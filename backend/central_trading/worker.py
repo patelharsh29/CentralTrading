@@ -53,15 +53,32 @@ def run_once() -> int:
     return done
 
 
+
+def run_all() -> dict:
+    """One pass over everything that trades on a schedule. Each job is isolated:
+    a failure in one (e.g. a model refresh) never stops the others."""
+    from .autotrader.service import run_due_autotraders
+    from .practice.live import run_due_practice
+
+    results = {}
+    for name, job in (("strategies", run_once), ("auto_traders", run_due_autotraders), ("practice", run_due_practice)):
+        try:
+            results[name] = job()
+        except Exception:
+            log.exception("%s pass failed", name)
+            results[name] = "error"
+    return results
+
+
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--once", action="store_true")
-    parser.add_argument("--interval", type=int, default=900, help="seconds between passes")
+    parser.add_argument("--interval", type=int, default=300, help="seconds between passes")
     args = parser.parse_args()
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
     init_db()
     while True:
-        log.info("worker pass: %d strategies rebalanced", run_once())
+        log.info("worker pass: %s", run_all())
         if args.once:
             return
         time.sleep(args.interval)

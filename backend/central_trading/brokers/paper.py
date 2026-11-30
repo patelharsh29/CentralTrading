@@ -27,9 +27,19 @@ class PaperBroker(BrokerProvider):
     def _account(self) -> PaperAccount:
         acct = self.db.get(PaperAccount, self.user_id)
         if acct is None:
-            acct = PaperAccount(user_id=self.user_id, cash=100_000.0, positions={})
-            self.db.add(acct)
-            self.db.flush()
+            # A new user's first page load fires several requests at once (summary,
+            # live stream, activity), and each may get here. A plain INSERT lets the
+            # second one fail on the unique user_id; ON CONFLICT DO NOTHING makes
+            # creation idempotent, then everyone reads the single row.
+            dialect = self.db.get_bind().dialect.name
+            if dialect == "postgresql":
+                from sqlalchemy.dialects.postgresql import insert
+            else:
+                from sqlalchemy.dialects.sqlite import insert
+            self.db.execute(insert(PaperAccount)
+                            .values(user_id=self.user_id, cash=100_000.0, positions={})
+                            .on_conflict_do_nothing(index_elements=["user_id"]))
+            acct = self.db.get(PaperAccount, self.user_id)
         return acct
 
     def get_positions(self) -> list[Position]:

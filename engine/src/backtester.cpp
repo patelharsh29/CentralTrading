@@ -48,7 +48,24 @@ struct Instrument {
     bool bench_bought = false;
     double bench_units = 0.0;
 
+    // Latest external annualised vol forecast (Bar::vol); NaN when the bar had none.
+    double forecast_vol = kNaN;
+
+    // Realised (EWMA) daily vol: what the rules and the impact model see.
     double daily_vol(const Config& c) const { return std::max(vol.daily(), c.vol_floor); }
+
+    // Daily vol used for *sizing*. An external forecast, when supplied,
+    // replaces the EWMA estimate: EWMA only extrapolates the last few weeks,
+    // while e.g. HAR-RV (Corsi 2009) blends daily/weekly/monthly realised
+    // vol, mean-reverts towards the long-run level, and is fitted to predict
+    // the *next* month's vol, the period the position will actually be
+    // held. The same floor applies so a quiet-market forecast can't produce
+    // a huge position.
+    double sizing_vol(const Config& c) const {
+        if (std::isfinite(forecast_vol) && forecast_vol > 0)
+            return std::max(forecast_vol / std::sqrt(c.periods_per_year), c.vol_floor);
+        return daily_vol(c);
+    }
 };
 
 class Engine {
@@ -153,6 +170,7 @@ private:
         if (!std::isnan(inst.prev_close) && inst.prev_close > 0) inst.vol.update(b.close / inst.prev_close - 1.0);
         inst.atr.update(b.high, b.low, b.close);
         const double vol = inst.daily_vol(cfg_);
+        inst.forecast_vol = std::isfinite(b.vol) && b.vol > 0 ? b.vol : kNaN;
         for (auto& rule : inst.rules) rule->update(b, vol);
         update_trailing_stop(inst, b);
         if (halted_) return;
@@ -176,8 +194,10 @@ private:
             // Carver's position sizing: the position at forecast +10 risks
             // (vol_target / sqrt(periods)) of capital per day, shared across
             // instruments and scaled up by the IDM for diversification.
+            // `sizing_vol` is the external forecast when one was supplied for
+            // this bar, else the EWMA estimate the rules use.
             const double daily_cash_vol = equity * cfg_.vol_target / std::sqrt(cfg_.periods_per_year);
-            const double vol_scalar = daily_cash_vol / (b.close * vol);
+            const double vol_scalar = daily_cash_vol / (b.close * inst.sizing_vol(cfg_));
             const double cap_units = cfg_.max_position_weight * equity / b.close;
             const double average = vol_scalar * instrument_weight_ * idm_;
             inst.target = std::clamp(inst.forecast / 10.0 * average, -cap_units, cap_units);
@@ -241,6 +261,8 @@ private:
         if (qty == 0.0 || !(ref_price > 0)) return;
         // Square-root impact (Almgren et al. 2005; Bouchaud et al. 2018):
         // cost ~ Y * sigma_daily * sqrt(order size / daily volume).
+        // Impact depends on the volatility the market has *now*, so this uses
+        // the realised (EWMA) estimate, not a sizing forecast.
         const double participation = volume > 0 ? std::fabs(qty) / volume : 0.0;
         const double cost_frac = cfg_.slippage_bps / 1e4 + cfg_.impact_coeff * inst.daily_vol(cfg_) * std::sqrt(participation);
         const double price = ref_price * (qty > 0 ? 1.0 + cost_frac : 1.0 - cost_frac);
@@ -315,7 +337,8 @@ private:
                 close_episode(inst, static_cast<int>(i), curve_.back().ts, true, inst.units * (inst.last_close - inst.avg_price));
             const double units = inst.units + inst.pending;
             const double price = std::isnan(inst.last_close) ? 0.0 : inst.last_close;
-            result_.targets.push_back({symbols_[i], units, equity > 0 ? units * price / equity : 0.0, inst.forecast, price, inst.daily_vol(cfg_)});
+            // Report the vol the target was sized with (forecast or EWMA).
+            result_.targets.push_back({symbols_[i], units, equity > 0 ? units * price / equity : 0.0, inst.forecast, price, inst.sizing_vol(cfg_)});
         }
 
         const std::size_t start = start_index_ < 0 ? curve_.size() : static_cast<std::size_t>(start_index_);

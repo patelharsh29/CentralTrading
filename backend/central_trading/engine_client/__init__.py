@@ -15,6 +15,7 @@ import os
 import subprocess
 from dataclasses import asdict, dataclass, field
 
+import numpy as np
 import pandas as pd
 
 from ..config import get_settings
@@ -74,6 +75,16 @@ def _column(df: pd.DataFrame, *names: str, missing: float = 0.0):
     return missing
 
 
+def _vol_forecast(df: pd.DataFrame):
+    """Annualised vol forecast for sizing (``risk.vol_sizing``); NaN = let the engine use EWMA.
+
+    Non-finite or non-positive values become NaN (an empty CSV field) rather
+    than reaching the engine, which rejects negative forecasts outright.
+    """
+    vol = pd.to_numeric(df["vol"], errors="coerce").to_numpy(dtype=float)
+    return np.where(np.isfinite(vol) & (vol > 0), vol, np.nan)
+
+
 def _sentiment(df: pd.DataFrame):
     if "sent_score" in df:
         score = df["sent_score"]
@@ -113,6 +124,11 @@ class EngineClient:
                 # engine leaves the external rule out of the blend for that bar.
                 "signal": _column(df, "signal", missing=float("nan")),
             })
+            if "vol" in df:
+                # Optional per-bar volatility forecast (HAR-RV by default). Only
+                # sent when present, so EWMA-sized requests are byte-identical to
+                # before. Frames without it get NaN after concat -> engine EWMA.
+                part["vol"] = _vol_forecast(df)
             parts.append(part)
         if not parts:
             raise EngineError("no bars to backtest")
