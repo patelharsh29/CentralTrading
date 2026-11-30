@@ -85,6 +85,39 @@ final class APIClient {
         try check(data, response)
     }
 
+    /// Decode a payload with the app's snake_case decoder (used for SSE events).
+    func decode<T: Decodable>(_ type: T.Type, from data: Data) throws -> T {
+        try decoder.decode(T.self, from: data)
+    }
+
+    /// Like `send`, but also returns the raw JSON object. Used where a nested
+    /// value (a practice `program`) must go back to the server byte-for-byte:
+    /// the snake_case decoder would rewrite its keys if we round-tripped it.
+    func sendWithRaw<T: Decodable>(_ method: String, _ path: String, body: [String: Any]? = nil) async throws -> (T, [String: Any]) {
+        let (data, response) = try await URLSession.shared.data(for: makeRequest(method, path, body: body))
+        try check(data, response)
+        let raw = (try? JSONSerialization.jsonObject(with: data) as? [String: Any]) ?? [:]
+        return (try decoder.decode(T.self, from: data), raw)
+    }
+
+    /// GET a Server-Sent Events stream (the live portfolio) and hand each
+    /// `data:` payload to `onEvent` until the stream ends or the task is cancelled.
+    func events(_ path: String, onEvent: @escaping @MainActor (Data) -> Void) async throws {
+        var req = try makeRequest("GET", path, body: nil)
+        req.timeoutInterval = 3600
+        req.setValue("text/event-stream", forHTTPHeaderField: "Accept")
+        let (bytes, response) = try await URLSession.shared.bytes(for: req)
+        if let http = response as? HTTPURLResponse, !(200..<300).contains(http.statusCode) {
+            var data = Data()
+            for try await byte in bytes { data.append(byte) }
+            try check(data, response)
+        }
+        for try await line in bytes.lines where line.hasPrefix("data: ") {
+            try Task.checkCancellation()
+            await onEvent(Data(line.dropFirst(6).utf8))
+        }
+    }
+
     /// POST and consume a Server-Sent Events stream (chat replies).
     func stream(_ path: String, body: [String: Any], onDelta: @escaping @MainActor (String) -> Void) async throws {
         let (bytes, response) = try await URLSession.shared.bytes(for: makeRequest("POST", path, body: body))

@@ -9,7 +9,7 @@ struct PlansView: View {
     @State private var message: String?
 
     var body: some View {
-        NavigationStack {
+        Group {
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
                     if let message { Text(message).foregroundStyle(Theme.gain).card() }

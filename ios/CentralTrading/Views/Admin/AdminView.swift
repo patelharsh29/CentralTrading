@@ -10,7 +10,7 @@ struct AdminView: View {
     private var defaultFee: Double { auth.config?.defaultPerformanceFeePct ?? 5 }
 
     var body: some View {
-        NavigationStack {
+        Group {
             List {
                 if let error { Text(error).foregroundStyle(Theme.redBright) }
                 Section {

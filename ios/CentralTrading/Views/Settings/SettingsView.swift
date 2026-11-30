@@ -16,7 +16,7 @@ struct SettingsView: View {
     @State private var error: String?
 
     var body: some View {
-        NavigationStack {
+        Group {
             Form {
                 if let message { Text(message).foregroundStyle(Theme.gain) }
                 if let error { Text(error).foregroundStyle(Theme.redBright) }
