@@ -1,0 +1,73 @@
+# Production stack for one always-on server (Oracle Cloud Always Free, ARM).
+#
+#   caddy  :80/:443  automatic HTTPS (Let's Encrypt) -> web
+#   web    nginx: the built React app, proxies /api -> api
+#   api    FastAPI (uvicorn)
+#   worker model loop + trading loop (see backend/central_trading/worker.py)
+#   db     Postgres 16 + TimescaleDB, on a named volume (persists across deploys)
+#   redis  event bus
+#
+# Only Caddy is reachable from the internet. Secrets come from .env.prod on
+# the server (written by deploy.sh, never committed).
+name: central-trading
+
+x-backend: &backend
+  build:
+    context: ../..
+    dockerfile: infra/docker/api.Dockerfile
+  env_file: .env.prod
+  environment:
+    REDIS_URL: redis://redis:6379/0
+    EVENT_BUS: redis
+  volumes: [appdata:/app/data]
+  depends_on:
+    db: {condition: service_healthy}
+    redis: {condition: service_started}
+  restart: unless-stopped
+
+services:
+  db:
+    image: timescale/timescaledb:2.17.2-pg16
+    env_file: .env.prod
+    volumes: [pgdata:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      retries: 30
+    restart: unless-stopped
+
+  redis:
+    image: redis:7.4-alpine
+    restart: unless-stopped
+
+  api:
+    <<: *backend
+
+  worker:
+    <<: *backend
+    command: ["python", "-m", "central_trading.worker"]
+
+  web:
+    build:
+      context: ../..
+      dockerfile: infra/docker/web.Dockerfile
+    depends_on: [api]
+    restart: unless-stopped
+
+  caddy:
+    image: caddy:2.8-alpine
+    ports: ["80:80", "443:443"]
+    environment:
+      SITE_HOST: ${SITE_HOST}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on: [web]
+    restart: unless-stopped
+
+volumes:
+  pgdata:
+  appdata:
+  caddy_data:
+  caddy_config:

@@ -1,0 +1,13 @@
+#cloud-config
+# First boot of the server: Docker, firewall ports for HTTP/HTTPS, nightly DB backups.
+package_update: true
+packages: [docker.io, docker-compose-v2, rsync]
+runcmd:
+  - usermod -aG docker ubuntu
+  - systemctl enable --now docker
+  # Oracle's Ubuntu images ship iptables rules that only allow SSH. Open the web
+  # ports here; the network's security list must allow them too (provision.py).
+  - iptables -I INPUT 6 -m state --state NEW -p tcp --dport 80 -j ACCEPT
+  - iptables -I INPUT 6 -m state --state NEW -p tcp --dport 443 -j ACCEPT
+  - netfilter-persistent save
+  - echo '15 3 * * * ubuntu /bin/sh /home/ubuntu/app/infra/oracle/backup.sh' > /etc/cron.d/central-trading-backup

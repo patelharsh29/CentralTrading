@@ -1,0 +1,9 @@
+# HTTPS for the public site. SITE_HOST is "<ip-with-dashes>.sslip.io": a free
+# wildcard DNS name that resolves to the server's IP, so Let's Encrypt can
+# issue a real certificate without buying a domain.
+{$SITE_HOST} {
+	encode gzip
+	reverse_proxy web:80 {
+		flush_interval -1
+	}
+}

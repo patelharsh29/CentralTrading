@@ -187,24 +187,36 @@ The full write-ups are in `docs/architecture/`:
 
 ## Hosting
 
-The public beta runs as **one Docker container on a free Hugging Face
-Space**: 2 vCPU, 16 GB RAM (enough to retrain the models daily), no credit
-card. Inside the container:
+The public beta runs on **Oracle Cloud's Always Free tier**: one ARM server
+with 4 cores, 24 GB RAM and a 100 GB disk, always on, at no cost. It runs
+the same Docker stack as local development
+([`infra/oracle/`](infra/oracle/)):
 
-* nginx serves the web app and proxies `/api` to the API;
-* the worker and a backup loop run alongside.
-
-Free Spaces have no persistent disk. The database is SQLite, so user data
-is backed up to a private Hugging Face dataset every 15 minutes and
-restored on start. The trade-off: at most 15 minutes of activity lost on a
-restart. A global daily cap on paid AI calls protects the API bill.
+* **Caddy** handles HTTPS with automatic Let's Encrypt certificates. The
+  hostname is `<ip>.sslip.io`, a free DNS name that points at the server, so
+  no domain purchase is needed.
+* **nginx** serves the web app and proxies `/api` to **FastAPI**.
+* The **worker** retrains the models daily and runs the auto-traders and
+  practice plans.
+* **Postgres/TimescaleDB** runs on a persistent volume, with a nightly
+  `pg_dump` and 14 days kept.
+* A global daily cap on paid AI calls protects the API bill. Visitors use
+  the built-in paper broker only.
 
 ```bash
-HF_TOKEN=hf_... python infra/huggingface/deploy.py   # creates/updates the Space, sets secrets, deploys
+python infra/oracle/provision.py   # network, firewall, ARM server (reads ~/.oci/config)
+python infra/oracle/deploy.py      # rsync code, write server secrets, docker compose up, health check
 ```
 
-The Kubernetes and Terraform setup in `infra/` is the scale-up path:
-Postgres/TimescaleDB, Redis, and separate API and worker pods.
+Alternatives considered:
+
+* **Hugging Face Spaces** is the simplest option, already scripted in
+  `infra/huggingface/` (single container, SQLite backed up to a private
+  dataset), but Docker Spaces now need a $9/month PRO plan.
+* **Render's free tier** has 512 MB RAM, too little to retrain the models,
+  and it sleeps when idle.
+
+The Kubernetes and Terraform setup in `infra/` is the scale-up path.
 
 ## Status and scope
 
