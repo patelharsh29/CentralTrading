@@ -46,6 +46,19 @@ published book or paper. This is the map from source to code.
 | Coval & Shumway (2001); Israelov & Nielsen (2015); Bryzgalova, Pavlova & Sikorskaya (2023) | Option buyers lose on average; put-write returns are mostly equity exposure; retail option losses | `docs/architecture/10-options.md` |
 | CBOE PUT index methodology | Simulator validation against a real index | `options/strategy.py` (`PUT_INDEX_RULES`) |
 
+## Trading v2 (see 11-trading-v2.md)
+
+| Source | What we took | Where |
+|---|---|---|
+| Gu, Kelly & Xiu (2020), "Empirical Asset Pricing via Machine Learning", *RFS* | Cross-sectional return-rank prediction with trees, linear models and neural nets, judged out of sample | `ml/stocks.py`, `ml/zoo.py` |
+| Timmermann (2006), "Forecast Combinations", *Handbook of Economic Forecasting* | Equal-weight combination of model forecasts | `ml/zoo.py` (`combine`) |
+| Jegadeesh & Titman (1993); Jegadeesh (1990); George & Hwang (2004); Ang, Hodrick, Xing & Zhang (2006); Frazzini & Pedersen (2014); Bali, Cakici & Whitelaw (2011); Amihud (2002); Faber (2007) | Stock characteristics: momentum, reversal, 52-week high, (idiosyncratic) volatility, beta, MAX, illiquidity, trend | `ml/features.py` |
+| Asness, Moskowitz & Pedersen (2013), "Value and Momentum Everywhere" | Factor fallback when the ML models show no skill | `ml/stocks.py` (`factor_scores`) |
+| Liu, Tsyvinski & Wu (2022), *JF*; Liu & Tsyvinski (2021), *RFS* | Crypto size, momentum and attention factors | `ml/crypto.py` |
+| Hurst, Ooi & Pedersen (2017), "A Century of Evidence on Trend-Following Investing" | BTC trend regime filter | `ml/crypto.py` |
+| Moreira & Muir (2017), "Volatility-Managed Portfolios"; Harvey et al. (2018), "The Impact of Volatility Targeting" | Sizing by forecast volatility | `risk/vol_sizing.py` |
+| Le Beau & Lucas (1992), *Technical Traders Guide to Computer Analysis of the Futures Markets* | Chandelier exit for "sell at the peak" | `practice/program.py`, `practice/simulator.py` |
+
 ## Suggested reading order
 
 1. Carver, *Systematic Trading*: how to think about forecasts, sizing, and costs.
