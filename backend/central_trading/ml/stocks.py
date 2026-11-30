@@ -110,12 +110,24 @@ class StockDataset:
 
 
 def prepare_dataset(panel: Mapping[str, pd.DataFrame], market: pd.Series | None = None,
-                    horizon: int = 21) -> StockDataset:
+                    horizon: int = 21, membership: pd.DataFrame | None = None,
+                    extra: Mapping[str, pd.DataFrame] | None = None) -> StockDataset:
     """Features, forward returns and targets for a panel of daily bars.
 
     ``panel`` maps symbol -> OHLCV frame indexed by timestamp (``bars_to_frame``
     layout). ``market`` is the benchmark close series (SPY) or None, in which
     case an equal-weight average of the panel stands in for the market.
+
+    ``membership`` (dates x symbols, bool) restricts each date to the stocks
+    that were actually in the universe *on that date*, e.g. historical S&P 500
+    constituents. Without it a long backtest ranks only today's survivors,
+    which flatters every strategy that buys past winners.
+
+    ``extra`` adds research features (dates x symbols each, e.g. point-in-time
+    fundamentals from ``ingestion.history.sec``), rank-normalised among
+    eligible stocks like the price features. Missing values become 0, the
+    cross-sectional median, so years before a data source existed carry no
+    signal rather than a fake one.
     """
     raw = raw_stock_features(panel, market)
     if not raw:
@@ -125,7 +137,20 @@ def prepare_dataset(panel: Mapping[str, pd.DataFrame], market: pd.Series | None 
                             pd.DatetimeIndex([], tz="UTC"), horizon)
     close = raw["_close"]
     mask = eligibility(raw)
+    if membership is not None:
+        # Membership is stored on change dates only: carry each state forward
+        # across the trading calendar, then align to the feature grid.
+        m = membership.reindex(columns=mask.columns).sort_index().astype(float)
+        member = m.reindex(m.index.union(mask.index)).ffill().reindex(mask.index).fillna(0.0).astype(bool)
+        mask = mask & member
     features = features_from_raw(raw, mask)
+    if extra:
+        wides = {}
+        for name, wide in extra.items():
+            w = wide.reindex(columns=mask.columns)
+            w = w.reindex(w.index.union(mask.index)).ffill().reindex(mask.index)  # point-in-time carry-forward
+            wides[name] = rank_normalize(w.where(mask)).fillna(0.0)
+        features = pd.concat([features, _stack(wides, mask)], axis=1)
     fwd_wide = forward_returns_from_close(close, horizon)
     target_wide = cross_sectional_target(fwd_wide, mask)
     labels = _stack({"fwd": fwd_wide, "target": target_wide}, mask)  # same rows, same order as ``features``

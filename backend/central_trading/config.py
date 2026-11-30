@@ -63,6 +63,10 @@ class Settings(BaseSettings):
     payment_provider: str = "mock"  # mock | stripe
     banking_provider: str = "mock"  # mock | plaid
     sentiment_scorer: str = "hybrid"  # hybrid | lexicon | provider | llm | finbert
+    # SEC EDGAR asks every automated client to identify itself with a contact
+    # email in the User-Agent (https://www.sec.gov/os/accessing-edgar-data).
+    # Set it in .env; it is sent only to sec.gov and never logged.
+    sec_contact_email: str = ""
 
     # --- Alpaca (market data, news, stock + crypto execution) ---------------
     alpaca_api_key: str | None = None
