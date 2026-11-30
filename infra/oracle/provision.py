@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import base64
 import json
+import os
 import subprocess
 import sys
 import time
@@ -34,6 +35,10 @@ STATE = ROOT / ".data" / "oracle_state.json"
 SSH_KEY = Path.home() / ".ssh" / "central_trading_oci"
 NAME = "central-trading"
 SHAPES = [(4, 24), (2, 12), (1, 6)]  # (OCPUs, GB): try the full free allowance first
+# ``CT_SHAPE=<index>`` tries only that shape: a retry loop that rotates one
+# attempt per run stays under Oracle's per-tenant launch rate limit.
+if os.environ.get("CT_SHAPE"):
+    SHAPES = [SHAPES[int(os.environ["CT_SHAPE"]) % len(SHAPES)]]
 
 
 def ssh_public_key() -> str:
@@ -137,6 +142,9 @@ def main() -> None:
                 except oci.exceptions.ServiceError as exc:
                     last_error = exc
                     print(f"  {ad} {ocpus}/{mem}: {exc.message[:120]}")
+                    # Back-to-back launch attempts trip Oracle's per-tenant rate limit
+                    # ("Too many requests"), which then fails the next shape too.
+                    time.sleep(60 if exc.status == 429 else 20)
             if inst:
                 break
         if inst is None:
