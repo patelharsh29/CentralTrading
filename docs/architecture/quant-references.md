@@ -59,6 +59,18 @@ published book or paper. This is the map from source to code.
 | Moreira & Muir (2017), "Volatility-Managed Portfolios"; Harvey et al. (2018), "The Impact of Volatility Targeting" | Sizing by forecast volatility | `risk/vol_sizing.py` |
 | Le Beau & Lucas (1992), *Technical Traders Guide to Computer Analysis of the Futures Markets* | Chandelier exit for "sell at the peak" | `practice/program.py`, `practice/simulator.py` |
 
+## Research and performance (see 12-research-and-performance.md)
+
+| Source | What we took | Where |
+|---|---|---|
+| Grinold & Kahn, *Active Portfolio Management* (2000) | alpha = IC × volatility × score | `risk/optimizer.py` |
+| Ledoit & Wolf (2004), "Honey, I Shrunk the Sample Covariance Matrix" | Shrunk covariance for the optimiser | `risk/optimizer.py` |
+| Gârleanu & Pedersen (2013), "Dynamic Trading with Predictable Returns and Transaction Costs" | Trading costs inside the optimisation objective | `risk/optimizer.py` |
+| Harvey, Liu & Zhu (2016); Holm (1979) | Multiple-testing hurdles (Bonferroni, Holm, t ≥ 3) | `ml/research/stats.py` |
+| López de Prado, *AFML* ch. 7 | Purged lockbox holdout | `ml/research/lockbox.py` |
+| Bergstra et al. (2011), "Algorithms for Hyper-Parameter Optimization" | TPE sampler (Optuna) | `ml/research/tune.py` |
+| Araci (2019), "FinBERT" | Financial-news sentiment model | `sentiment/scorers.py` (`finbert`) |
+
 ## Suggested reading order
 
 1. Carver, *Systematic Trading*: how to think about forecasts, sizing, and costs.

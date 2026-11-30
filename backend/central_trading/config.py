@@ -62,7 +62,7 @@ class Settings(BaseSettings):
     llm_provider: str = "anthropic"  # anthropic | openai_compatible | mock
     payment_provider: str = "mock"  # mock | stripe
     banking_provider: str = "mock"  # mock | plaid
-    sentiment_scorer: str = "hybrid"  # hybrid | lexicon | provider | llm
+    sentiment_scorer: str = "hybrid"  # hybrid | lexicon | provider | llm | finbert
 
     # --- Alpaca (market data, news, stock + crypto execution) ---------------
     alpaca_api_key: str | None = None

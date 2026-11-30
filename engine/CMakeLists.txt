@@ -13,8 +13,11 @@ add_library(ct_core
   src/metrics.cpp
   src/backtester.cpp
   src/io.cpp
+  src/sweep.cpp
 )
 target_include_directories(ct_core PUBLIC include)
+find_package(Threads REQUIRED)
+target_link_libraries(ct_core PUBLIC Threads::Threads)
 if(NOT MSVC)
   target_compile_options(ct_core PRIVATE -Wall -Wextra -Wpedantic)
 endif()

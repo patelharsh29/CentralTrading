@@ -139,13 +139,33 @@ class _LazyVols:
         return float(val.iloc[-1]) if len(val) else None
 
 
+def _mv_target(cands, vols, recent_rets, settings, target_vol, prev, ic, bps, ppy, equity) -> dict:
+    """Dollar targets from the mean-variance optimiser over the candidate list."""
+    from ..risk.optimizer import grinold_alpha, mean_variance_weights, shrunk_covariance
+
+    usable = [p for p in cands[:settings.max_positions * 2]
+              if vols.get(p["symbol"]) and np.isfinite(vols[p["symbol"]]) and p["symbol"] in recent_rets]
+    if len(usable) < 2:
+        return {}
+    syms = [p["symbol"] for p in usable]
+    rets = recent_rets[syms]
+    if rets.notna().sum().min() < 40:  # too little history for a covariance
+        return {}
+    cov, shrink = shrunk_covariance(rets, ppy)
+    alpha = grinold_alpha([p["score"] for p in usable], [vols[s] for s in syms], ic)
+    res = mean_variance_weights(syms, alpha, cov, target_vol=target_vol, max_weight=settings.max_position_pct,
+                                prev=prev, cost=bps / 1e4, shrinkage=shrink)
+    return {s: w * equity for s, w in res.weights.items()}
+
+
 def simulate_autotrader(predictions: pd.DataFrame, panel: Mapping[str, pd.DataFrame], asset_class: str, *,
                         score_col: str = "score", settings: AutoTraderSettings | None = None,
                         benchmark: pd.Series | None = None, benchmark_name: str | None = None,
                         exposure: pd.Series | None = None, vol_fn: VolFn | None = None,
                         vols: Mapping[str, pd.Series] | None = None, rebalance_every: int = REBALANCE_EVERY,
                         cost_bps: float | None = None, capital: float = 100_000.0,
-                        model_used: str | None = None) -> dict:
+                        model_used: str | None = None, method: str = "inverse_vol", ic: float = 0.05,
+                        cov_window: int = 126) -> dict:
     """Simulate the auto-trader on out-of-sample ``predictions`` (see the module docstring).
 
     ``predictions`` has columns date, symbol and ``score_col`` (higher =
@@ -153,6 +173,12 @@ def simulate_autotrader(predictions: pd.DataFrame, panel: Mapping[str, pd.DataFr
     close series (SPY or BTC); ``exposure`` the crypto regime exposure per
     day (``ml.crypto.regime_series(...)["exposure"]``). ``vol_fn`` maps a
     symbol's bars to its causal annualised vol series (default HAR).
+
+    ``method``: "inverse_vol" (production sizing, ``build_portfolio``) or
+    "mean_variance" (``risk.optimizer``: Grinold alphas with information
+    coefficient ``ic``, Ledoit-Wolf covariance of the last ``cov_window``
+    days, costs in the objective). Same predictions, same costs, so the two
+    are directly comparable.
     """
     if asset_class not in VOL_TARGET:
         raise ValueError(f"unknown asset class {asset_class!r}")
@@ -195,7 +221,8 @@ def simulate_autotrader(predictions: pd.DataFrame, panel: Mapping[str, pd.DataFr
     # bar (a halted stock doesn't lose its value for a day); returns therefore
     # use forward-filled closes, which is causal.
     rets = closes.ffill().pct_change().reindex(days).fillna(0.0)
-    raw_rets = closes.pct_change(fill_method=None).reindex(days)
+    all_rets = closes.pct_change(fill_method=None)  # full history: the optimiser's covariance looks back
+    raw_rets = all_rets.reindex(days)
     pred_set = set(pred_days)
     reb_days = [d for d in days if d in pred_set][:: max(1, rebalance_every)]
     reb_set = set(reb_days)
@@ -230,6 +257,9 @@ def simulate_autotrader(predictions: pd.DataFrame, panel: Mapping[str, pd.DataFr
                 reg = {"exposure": float(e.iloc[-1]) if len(e) else 0.0}
             plan = build_portfolio(cands, vols_d, settings, asset_class, regime=reg)
             target = {t.symbol: t.weight * equity for t in plan.targets}
+            if method == "mean_variance" and plan.exposure > 0:
+                target = _mv_target(cands, vols_d, all_rets.loc[:d].tail(cov_window), settings, plan.target_vol,
+                                    {s: v / equity for s, v in pos.items()}, ic, bps, ppy, equity)
             traded = sum(abs(target.get(s, 0.0) - pos.get(s, 0.0)) for s in set(target) | set(pos))
             cost = traded * bps / 1e4
             turnover_total += traded / max(equity, 1e-9)

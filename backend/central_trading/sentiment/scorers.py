@@ -1,6 +1,6 @@
 """Article scorers: turn (article, ticker) into sentiment/relevance/event.
 
-Four interchangeable scorers, selected by ``SENTIMENT_SCORER``:
+Five interchangeable scorers, selected by ``SENTIMENT_SCORER``:
 
 * ``lexicon``  - Loughran-McDonald-style dictionary + rule-based events. Free,
                  instant, deterministic; the baseline every other scorer
@@ -13,6 +13,12 @@ Four interchangeable scorers, selected by ``SENTIMENT_SCORER``:
                  expected magnitude as schema-validated JSON. Best quality,
                  costs tokens; results are cached per article so history is
                  scored only once. Falls back to ``hybrid`` if no LLM is set up.
+* ``finbert``  - FinBERT (Araci 2019; ProsusAI/finbert on Hugging Face), a BERT
+                 model fine-tuned on financial news. Free, runs locally, batched
+                 on the GPU when there is one (CUDA or Apple/AMD via MPS) in
+                 half precision. Sentiment = P(positive) - P(negative); events
+                 and relevance come from the lexicon rules. Falls back to
+                 ``hybrid`` if ``transformers`` or the model is unavailable.
 
 Every scorer has a versioned ``name`` that is stored with each score, so
 changing a scorer never silently mixes old and new scores.
@@ -188,6 +194,70 @@ class LLMScorer(SentimentScorer):
                 coerce_event(s["event_type"]), _clamp(s["magnitude"], 0, 1),
             ))
         return scores
+
+
+class _FinBert:
+    """One FinBERT model per process, loaded lazily (it's ~440 MB) and shared by threads."""
+
+    MODEL = "ProsusAI/finbert"
+    _lock = None
+    _loaded: tuple | None = None
+
+    @classmethod
+    def get(cls, device: str | None = None):
+        import threading
+
+        if cls._lock is None:
+            cls._lock = threading.Lock()
+        with cls._lock:
+            if cls._loaded is None:
+                import torch
+                from transformers import AutoModelForSequenceClassification, AutoTokenizer
+
+                from ..ml.zoo import torch_device
+
+                dev = torch_device(device)
+                tok = AutoTokenizer.from_pretrained(cls.MODEL)
+                model = AutoModelForSequenceClassification.from_pretrained(cls.MODEL).eval().to(dev)
+                if dev != "cpu":
+                    model = model.half()  # inference only: fp16 halves memory traffic, ~2x faster on GPU
+                labels = {v.lower(): k for k, v in model.config.id2label.items()}
+                cls._loaded = (tok, model, dev, labels["positive"], labels["negative"], torch)
+            return cls._loaded
+
+
+def finbert_sentiment(texts: list[str], batch: int = 32, max_tokens: int = 128,
+                      device: str | None = None) -> list[float]:
+    """P(positive) - P(negative) per text, batched; dynamic padding keeps batches short."""
+    tok, model, dev, pos, neg, torch = _FinBert.get(device)
+    out: list[float] = []
+    with torch.inference_mode():
+        for i in range(0, len(texts), batch):
+            enc = tok(texts[i : i + batch], padding=True, truncation=True, max_length=max_tokens,
+                      return_tensors="pt").to(dev)
+            probs = torch.softmax(model(**enc).logits.float(), dim=-1).cpu().numpy()
+            out.extend((probs[:, pos] - probs[:, neg]).tolist())
+    return out
+
+
+@scorer_registry.register("finbert")
+class FinBertScorer(LexiconScorer):
+    name = "finbert-v1"
+
+    def __init__(self, settings: Settings | None = None) -> None:
+        self._fallback = HybridScorer()
+
+    def score(self, articles, ticker):
+        if not articles:
+            return []
+        try:
+            sents = finbert_sentiment([a.text[:1000] for a in articles])
+        except Exception as exc:  # no transformers / no model download / device error
+            log.warning("FinBERT unavailable (%s); using the hybrid scorer", exc)
+            return self._fallback.score(articles, ticker)
+        base = [LexiconScorer.score_one(self, a, ticker) for a in articles]
+        return [b._replace(sentiment=_clamp(sv, -1, 1), magnitude=max(b.magnitude, abs(sv)))
+                for b, sv in zip(base, sents, strict=True)]
 
 
 def get_scorer(settings: Settings) -> SentimentScorer:

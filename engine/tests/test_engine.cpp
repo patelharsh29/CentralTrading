@@ -10,6 +10,7 @@
 #include "ct/io.hpp"
 #include "ct/metrics.hpp"
 #include "ct/rules.hpp"
+#include "ct/sweep.hpp"
 
 static int g_failures = 0;
 #define CHECK(cond)                                                                \
@@ -339,6 +340,27 @@ void test_csv_vol_column() {
     CHECK(threw);
 }
 
+void test_sweep_grid_and_determinism() {
+    const ct::Grid grid = {{"vol_target", {"0.1", "0.2", "0.3"}}, {"rules", {"ewmac:8:32", "ewmac:16:64"}}};
+    const auto combos = ct::expand_grid(grid);
+    CHECK(combos.size() == 6);
+    CHECK(combos[1][0].second == "0.1" && combos[1][1].second == "ewmac:16:64");  // last key fastest
+    std::vector<double> drift(600, 0.0008);
+    const auto bars = series(drift);
+    const auto serial = ct::run_sweep(bars, {"X"}, trend_config(), grid, 1);
+    const auto parallel = ct::run_sweep(bars, {"X"}, trend_config(), grid, 4);
+    CHECK(serial.size() == 6 && parallel.size() == 6);
+    for (std::size_t i = 0; i < serial.size(); ++i) {
+        CHECK(serial[i].error.empty());
+        CHECK(serial[i].metrics.sharpe == parallel[i].metrics.sharpe);  // bit-identical, in grid order
+        CHECK(serial[i].metrics.cagr == parallel[i].metrics.cagr);
+    }
+    // Higher vol target, same rule: never *less* risk (equal once the leverage cap binds).
+    CHECK(serial[4].metrics.ann_vol >= serial[0].metrics.ann_vol - 1e-12);
+    const auto bad = ct::run_sweep(bars, {"X"}, trend_config(), {{"vol_target", {"oops"}}}, 2);
+    CHECK(bad.size() == 1 && !bad[0].error.empty());
+}
+
 }  // namespace
 
 int main() {
@@ -359,6 +381,7 @@ int main() {
     test_vol_forecast_is_floored_and_nan_falls_back();
     test_vol_forecast_does_not_change_rule_forecasts();
     test_csv_vol_column();
+    test_sweep_grid_and_determinism();
     if (g_failures) {
         std::fprintf(stderr, "%d check(s) failed\n", g_failures);
         return 1;

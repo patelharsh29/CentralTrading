@@ -58,3 +58,6 @@ CMakeFiles/
 # --- Local data / models (dev SQLite DB, generated secrets, trained models) ---
 .data/
 *.tsbuildinfo
+
+# MLflow (research tracking lives under .data/; never commit run artifacts)
+mlruns/

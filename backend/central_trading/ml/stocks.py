@@ -255,7 +255,7 @@ def _edge_by_decile(pred: pd.DataFrame, col: str, horizon: int) -> list[float | 
 
 
 def _fit_predict(names: Sequence[str], X_train: pd.DataFrame, y_train: np.ndarray, X_pred: pd.DataFrame,
-                 seed: int) -> dict[str, np.ndarray]:
+                 seed: int, model_params: Mapping[str, dict] | None = None) -> dict[str, np.ndarray]:
     """Fit each model and predict; a model that errors is skipped (logged), never fatal."""
     out: dict[str, np.ndarray] = {}
     # LightGBM, XGBoost, scikit-learn and PyTorch each bundle their own OpenMP
@@ -266,7 +266,7 @@ def _fit_predict(names: Sequence[str], X_train: pd.DataFrame, y_train: np.ndarra
     with threadpool_limits(limits=FIT_THREADS):
         for name in names:
             try:
-                model = fit_model(name, X_train, y_train, seed=seed)
+                model = fit_model(name, X_train, y_train, seed=seed, params=(model_params or {}).get(name))
                 out[name] = np.asarray(model.predict(X_pred), dtype=float)
             except Exception as exc:  # one library failing must not take down the ranking
                 log.warning("model %s failed: %s", name, exc)
@@ -297,7 +297,7 @@ def walk_forward_rank(panel: Mapping[str, pd.DataFrame] | None, market: pd.Serie
                       train_years: float | None = 3, retrain_every: int = 21, sample_every: int = 5,
                       models: Sequence[str] | None = None, *, min_train_years: float = 1.0,
                       max_train_rows: int | None = DEFAULT_MAX_TRAIN_ROWS, seed: int = 7,
-                      dataset: StockDataset | None = None) -> dict:
+                      dataset: StockDataset | None = None, model_params: Mapping[str, dict] | None = None) -> dict:
     """Out-of-sample predictions for every date after the first year of training.
 
     Returns::
@@ -343,7 +343,8 @@ def walk_forward_rank(panel: Mapping[str, pd.DataFrame] | None, market: pd.Serie
         train = _training_rows(ds, row_pos, sample_mask, p, window, max_train_rows, rng)
         if len(block) == 0 or len(train) < 200:
             continue
-        preds = _fit_predict(names, feats.iloc[train], ds.target.to_numpy()[train], feats.iloc[block], seed)
+        preds = _fit_predict(names, feats.iloc[train], ds.target.to_numpy()[train], feats.iloc[block], seed,
+                             model_params)
         for name, values in preds.items():
             pred_cols[name][block] = values
         in_oos[block] = True

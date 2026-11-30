@@ -37,6 +37,11 @@ dependencies = [
 kafka = ["confluent-kafka>=2.5"]
 # PyTorch adds a neural-network member to the model ensemble (skipped if absent).
 deep = ["torch>=2.3"]
+# Research tooling: tuning (Optuna), experiment tracking (MLflow), portfolio
+# optimisation (cvxpy). Never imported by the API or worker.
+research = ["optuna>=4", "mlflow-skinny>=2.15", "cvxpy>=1.5"]
+# FinBERT news sentiment (SENTIMENT_SCORER=finbert); needs the deep extra too.
+nlp = ["transformers>=4.44"]
 dev = ["pytest>=8"]
 
 [tool.setuptools.packages.find]
