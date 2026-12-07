@@ -23,4 +23,11 @@ fi
 
 echo '15 3 * * * ubuntu /bin/sh /home/ubuntu/app/backup.sh >> /home/ubuntu/backups.log 2>&1' \
   > /etc/cron.d/central-trading-backup
+
+# Billing kill switch (killswitch.py, passed in as instance metadata by provision.py).
+curl -sf -H 'Metadata-Flavor: Google' \
+  http://metadata.google.internal/computeMetadata/v1/instance/attributes/killswitch \
+  -o /usr/local/bin/ct-killswitch && chmod 755 /usr/local/bin/ct-killswitch
+echo '*/5 * * * * root /usr/bin/python3 /usr/local/bin/ct-killswitch >> /var/log/ct-killswitch.log 2>&1' \
+  > /etc/cron.d/central-trading-killswitch
 touch /var/lib/central-trading-ready

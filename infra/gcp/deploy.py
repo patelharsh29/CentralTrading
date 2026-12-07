@@ -29,8 +29,10 @@ HERE = Path(__file__).parent
 STATE = ROOT / ".data" / "gcp_state.json"
 PROD_ENV = ROOT / ".data" / "gcp_env_prod"
 IMAGE = "central-trading:gcp"
+# BROKER_PROVIDER + MASTER_USER_EMAIL: the owner's account trades in the owner's
+# Alpaca *paper* account (checked below); everyone else gets the built-in paper broker.
 ALLOW = ["MARKET_DATA_PROVIDER", "ALPACA_BASE_URL", "ALPACA_API_KEY", "ALPACA_API_SECRET", "NEWS_PROVIDER",
-         "ALPHA_VANTAGE_API_KEY", "LLM_PROVIDER", "ANTHROPIC_API_KEY"]
+         "ALPHA_VANTAGE_API_KEY", "LLM_PROVIDER", "ANTHROPIC_API_KEY", "BROKER_PROVIDER", "MASTER_USER_EMAIL"]
 
 
 def dotenv(path: Path) -> dict[str, str]:
@@ -53,11 +55,14 @@ def prod_env(host: str) -> str:
         PROD_ENV.write_text("\n".join(f"{k}={v}" for k, v in stored.items()) + "\n")
         PROD_ENV.chmod(0o600)
     local = dotenv(ROOT / ".env")
+    if "paper" not in local.get("ALPACA_BASE_URL", "https://paper-api.alpaca.markets"):
+        sys.exit("ALPACA_BASE_URL isn't a paper-trading URL: refusing to deploy (this deployment is paper only).")
     url = f"https://{host}"
     values = {
         **{k: local[k] for k in ALLOW if local.get(k)},
         **stored,
         "PUBLIC_API_URL": url, "WEB_BASE_URL": url, "CORS_ORIGINS": url,
+        "CRYPTO_BROKER_PROVIDER": local.get("BROKER_PROVIDER", "paper"),
         # 1 GB of RAM: fewer request threads (the DB pool must stay >= threads).
         "API_THREADS": "16", "DB_POOL_SIZE": "8", "DB_MAX_OVERFLOW": "8",
     }
@@ -110,7 +115,9 @@ def main() -> None:
     url = f"https://{host}"
     for _ in range(60):
         try:
-            with urllib.request.urlopen(f"{url}/api/health", timeout=10) as r:
+            # Generous timeout: right after a start the 1 GB server is swapping and
+            # the first responses can take ~20 s.
+            with urllib.request.urlopen(f"{url}/api/health", timeout=45) as r:
                 if r.status == 200:
                     print(f"LIVE: {url}")
                     return

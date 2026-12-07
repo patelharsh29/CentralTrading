@@ -21,6 +21,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Literal
 
 from sqlalchemy import func, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from ..billing.providers import SESSION_PLACEHOLDER, PaymentProvider
@@ -60,7 +61,13 @@ def _create_user(db: Session, settings: Settings, *, email: str, display_name: s
         is_master=_is_master(email, settings), payment_customer_id=customer_id, subscription_id=subscription_id,
     )
     db.add(user)
-    db.flush()
+    try:
+        db.flush()
+    except IntegrityError:
+        # Two signups for the same email at once: both pass the existence check,
+        # the unique index rejects the second. Report it like the check would.
+        db.rollback()
+        raise AccountError("An account with this email already exists", 409) from None
     return user
 
 

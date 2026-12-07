@@ -4,7 +4,7 @@ A paper-trading platform with machine-learning auto-traders, plain-English
 strategies, a live portfolio, and options research, on web and iOS.
 **Paper money only.**
 
-**Live demo:** _deploying, link coming shortly_. It's a free beta: sign up
+**Live demo:** https://35-211-93-206.sslip.io. It's a free beta: sign up
 with any email and you get a $100,000 paper account.
 
 ![Portfolio](docs/screenshots/portfolio.png)
@@ -187,34 +187,45 @@ The full write-ups are in `docs/architecture/`:
 
 ## Hosting
 
-The public beta runs on **Oracle Cloud's Always Free tier**: one ARM server
-with 4 cores, 24 GB RAM and a 100 GB disk, always on, at no cost. It runs
-the same Docker stack as local development
-([`infra/oracle/`](infra/oracle/)):
+The public beta runs on **Google Cloud's Always Free tier**: one `e2-micro`
+server (2 shared vCPUs, 1 GB RAM, 30 GB disk) in us-east1, always on, at no
+cost ([`infra/gcp/`](infra/gcp/)):
 
+* One container holds the web app (nginx), **FastAPI**, and the **worker**
+  that retrains the models daily and runs the auto-traders and practice
+  plans. The database is **SQLite** on a persistent volume, backed up nightly
+  with 14 days kept. Postgres plus Redis would not fit in 1 GB.
+* 2 GB of swap absorbs the model build's memory peak. Measured: about 535 MB
+  in use when idle.
 * **Caddy** handles HTTPS with automatic Let's Encrypt certificates. The
   hostname is `<ip>.sslip.io`, a free DNS name that points at the server, so
   no domain purchase is needed.
-* **nginx** serves the web app and proxies `/api` to **FastAPI**.
-* The **worker** retrains the models daily and runs the auto-traders and
-  practice plans.
-* **Postgres/TimescaleDB** runs on a persistent volume, with a nightly
-  `pg_dump` and 14 days kept.
-* A global daily cap on paid AI calls protects the API bill. Visitors use
-  the built-in paper broker only.
+* The image is built for `linux/amd64` on the developer's machine and
+  streamed to the server (`docker save | ssh docker load`): building on a
+  1 GB server would be slow and risk running out of memory.
+* **Cost guard rails.** Everything created is inside the free tier (standard
+  disk, Standard network tier, ephemeral IP). A budget of 0.01 emails on any
+  spend, and a kill switch on the server (`killswitch.py`, cron every 5
+  minutes) reads the budget's Pub/Sub updates and unlinks billing from the
+  project if the month's net cost goes above $0.00.
+* The owner's account trades in the owner's Alpaca **paper** account
+  (deploys refuse a non-paper Alpaca URL); everyone else uses the built-in
+  paper broker. A global daily cap limits paid AI calls.
 
 ```bash
-python infra/oracle/provision.py   # network, firewall, ARM server (reads ~/.oci/config)
-python infra/oracle/deploy.py      # rsync code, write server secrets, docker compose up, health check
+python infra/gcp/provision.py   # project, budget + kill switch, firewall, e2-micro (needs gcloud auth)
+python infra/gcp/deploy.py      # build amd64 image, upload, write server secrets, compose up, health check
 ```
 
-Alternatives considered:
+Alternatives tried or considered:
 
-* **Hugging Face Spaces** is the simplest option, already scripted in
-  `infra/huggingface/` (single container, SQLite backed up to a private
-  dataset), but Docker Spaces now need a $9/month PRO plan.
-* **Render's free tier** has 512 MB RAM, too little to retrain the models,
-  and it sleeps when idle.
+* **Oracle Cloud Always Free** (4 ARM cores, 24 GB) is far bigger and fully
+  scripted in `infra/oracle/`, but its free ARM capacity in Toronto never
+  opened up: 1,805 launch attempts over a week all got "Out of host capacity".
+* **Hugging Face Spaces**, scripted in `infra/huggingface/` (the single
+  container used here), now needs a $9/month PRO plan for Docker Spaces.
+* **Render's free tier** has 512 MB RAM, sleeps when idle, and runs no free
+  background workers, so the auto-traders wouldn't run.
 
 The Kubernetes and Terraform setup in `infra/` is the scale-up path.
 

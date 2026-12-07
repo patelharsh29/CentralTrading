@@ -101,3 +101,14 @@ def test_high_water_mark_fee():
     assert performance_fee(series, 5.0).fee == pytest.approx(600.0)
     # A 50k deposit is not profit.
     assert performance_fee([(100_000, 0), (150_000, 50_000)], 5.0).fee == 0.0
+
+
+def test_concurrent_duplicate_signup_is_409_not_500(client, monkeypatch):
+    """Both racing signups pass the existence check; the unique index must still yield a clean 409."""
+    from central_trading.accounts import service
+
+    assert _signup(client, "race@example.com").status_code == 201
+    monkeypatch.setattr(service, "find_user_by_email", lambda db, email: None)  # simulate the race window
+    r = _signup(client, "race@example.com")
+    assert r.status_code == 409
+    assert "already exists" in r.json()["detail"]
