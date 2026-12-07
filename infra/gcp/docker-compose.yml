@@ -1,0 +1,29 @@
+# Central Trading on a Google Cloud e2-micro (1 GB RAM, always free).
+#
+#   app    the single-container build (infra/huggingface/Dockerfile): web app,
+#          API, worker and nginx in one image, SQLite on a named volume
+#   caddy  HTTPS with an automatic Let's Encrypt certificate for SITE_HOST
+#
+# The image is built on the developer's machine and loaded with `docker load`
+# (deploy.py): building it on a 1 GB server would take ages and risk OOM.
+services:
+  app:
+    image: central-trading:gcp
+    env_file: .env.prod
+    volumes: [appdata:/app/data]
+    restart: unless-stopped
+
+  caddy:
+    image: caddy:2.8-alpine
+    ports: ["80:80", "443:443"]
+    environment:
+      SITE_HOST: ${SITE_HOST}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+    depends_on: [app]
+    restart: unless-stopped
+
+volumes:
+  appdata:
+  caddy_data:

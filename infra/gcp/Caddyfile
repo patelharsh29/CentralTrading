@@ -1,0 +1,7 @@
+{$SITE_HOST} {
+	encode gzip
+	# flush_interval -1: pass live-portfolio stream (SSE) events through unbuffered.
+	reverse_proxy app:7860 {
+		flush_interval -1
+	}
+}
